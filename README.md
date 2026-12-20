@@ -16,7 +16,7 @@
 | 📄 약관 체크 | 자동결제·자동갱신, 과도한 위약금, 환불 불가, 개인정보 제3자 제공/마케팅, 책임 면제, 관할 법원, 손해배상, 비밀유지, 일방적 정지, 급여 공제 등 탐지 + 빨강/노랑 하이라이트 카드 + 핵심 3줄 요약 + 샘플 3종 | 100% 브라우저 |
 | 🔒 로컬 파일 도구 | 이미지 다중 압축(품질/최대 해상도 슬라이더), Canvas 재인코딩으로 EXIF·GPS 완전 제거, 전후 용량·절감률, 개별/ZIP 다운로드, 이미지→PDF(순수 JS PDF 조립, A4 자동 배치, 순서 변경) | 100% 브라우저 (서버 업로드 0바이트) |
 
-선택 기능: 각 탭의 **무료 AI 심층 분석** 버튼은 `POST /api/analyze` → `_worker.js` → 키 없는 무료 게이트웨이(Pollinations `openai-fast`)로 문맥 분석을 제공합니다. 실패해도 로컬 분석 결과만으로 앱이 100% 동작합니다.
+선택 기능: 각 탭의 **무료 AI 심층 분석** 버튼은 `POST /api/analyze` → `_worker.js` → 키 없는 무료 게이트웨이 순서로 문맥 분석을 제공합니다: ① Kilo AI Gateway `upstage/solar-mini-4-5-free` ② Kilo `kilo-auto/free` ③ OVHcloud AI Endpoints(익명) `gpt-oss-120b` ④ Pollinations `openai-fast`. 실패해도 로컬 분석 결과만으로 앱이 100% 동작합니다(무료 upstream 사정으로 언제든 바뀔 수 있음).
 
 ## 구조
 
@@ -30,7 +30,7 @@ public/
     analyze.js             스미싱 점수 엔진 + 약관 조항 탐지/요약
     files.js               이미지 압축·EXIF 제거·ZIP(store)·순수 JS PDF 작성
     app.js                 UI 상태·이벤트·AI 호출·스폰서 슬롯
-  _worker.js               /api/analyze (Pollinations 프록시) + /api/health
+  _worker.js               /api/analyze (무료 AI 게이트웨이 폴백 프록시) + /api/health
   _routes.json             /api/* 만 워커로 라우팅
   _headers                 CSP·보안·캐시 헤더
   manifest.webmanifest     PWA
@@ -42,6 +42,7 @@ scripts/
   make_assets.py           아이콘·OG 이미지 생성
   make_test_images.py      EXIF/GPS 포함 테스트 이미지 생성
   verify.py                Playwright 전수 검증 (데스크톱+모바일)
+shots/                     실배포 검증 스크린샷 (데스크톱 3 + 모바일 3 + AI 1) 과 results.json
 ```
 
 ## 수익화 · 확장 포인트

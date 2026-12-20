@@ -1,7 +1,7 @@
 {
-  "base": "http://127.0.0.1:44451/",
-  "passed": 60,
-  "total": 60,
+  "base": "https://yjun-safekit.pages.dev/",
+  "passed": 62,
+  "total": 62,
   "results": [
     {
       "name": "desktop title has SafeKit",
@@ -84,6 +84,11 @@
       "extra": ""
     },
     {
+      "name": "AI deep analysis (scam) returns text",
+      "ok": true,
+      "extra": "• 사기 가능성 매우 높음.\n• 택배사 사칭, 주소 불일치·24시간 내 긴급 반송 압박, 비정상 .top 도메인 조합이 위험.\n• 실제 택배사 공식 앱·사이트에서 직접 조회하고 링크는 누르지 마세요. 문자 내 링크 클릭·개인정보 입력 금지."
+    },
+    {
       "name": "terms tab shows empty state",
       "ok": true,
       "extra": ""
@@ -122,6 +127,11 @@
       "name": "second-hand notice: refund + liability flagged, no damages false positive",
       "ok": true,
       "extra": "['환불·청약철회 불가', '일방적 책임 면제']"
+    },
+    {
+      "name": "AI deep analysis (terms) returns text",
+      "ok": true,
+      "extra": "• 자동결제·자동갱신과 위약금이 과도할 수 있고, 환불·청약철회가 전면 배제될 수 있음\n• 개인정보 제3자 제공·마케팅 활용이 사전 동의 없이 이뤄진 것으로 간주될 수 있음\n• 회사 책임 전면 면제, 일방적 약관 변경·서비스 정지 가능성, 회사 소재지 법원 전속관할 조항 주의\n• 서명·동의 전 자동결제 해지·환불 기준과 개인정보 제공 거부 방법, 위약금 산"
     },
     {
       "name": "terms clear resets",
