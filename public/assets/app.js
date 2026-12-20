@@ -358,9 +358,12 @@
       html += '<p class="none-note">' + esc(t("scam.no_reason")) + "</p>";
     }
 
+    html += '<div class="share-block">' +
+      '<button type="button" class="btn share-hot" id="scamShareBtn">' + esc(t("scam.share.big")) + "</button>" +
+      '<p class="share-nudge">' + esc(t("scam.share.nudge")) + "</p>" +
+      "</div>";
     html += '<div class="result-actions">' +
       '<button type="button" class="btn ai" id="scamAiBtn"' + (state.scam.aiState === "loading" ? " disabled" : "") + ">" + esc(t("scam.ai")) + "</button>" +
-      '<button type="button" class="btn subtle" id="scamShareBtn">' + esc(t("scam.share")) + "</button>" +
       "</div>";
     html += '<p class="ai-consent">' + esc(t("scam.ai.consent")) + "</p>";
     html += '<div id="scamAiBox">' + aiBoxHtml("scam") + "</div>";
@@ -382,9 +385,11 @@
     if (record) recordHistory("scam", state.scam.result, text);
   }
 
-  function shareScam() {
-    var res = state.scam.result;
-    if (!res) return;
+  function scamSiteUrl() {
+    var o = location.origin || "";
+    return /^https?:\/\//.test(o) ? o + "/" : "https://yjun-safekit.pages.dev/";
+  }
+  function buildScamShareText(res) {
     var lines = [t("scam.share.head")];
     lines.push(t("scam.share.level") + ": " + res.score + "/100 (" + t("scam.level." + res.level) + ")");
     if (res.findings.length) {
@@ -398,7 +403,24 @@
     }
     lines.push("");
     lines.push(t("scam.share.tail"));
-    copyText(lines.join("\n")).then(function (ok) {
+    lines.push("");
+    lines.push(t("scam.share.site") + ": " + scamSiteUrl());
+    return lines.join("\n");
+  }
+  function shareScam() {
+    var res = state.scam.result;
+    if (!res) return;
+    var text = buildScamShareText(res);
+    if (navigator.share) {
+      navigator.share({ title: t("scam.share.title"), text: text }).then(function () {
+        toast(t("scam.share.shared"));
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        copyText(text).then(function (ok) { toast(ok ? t("scam.share.copied") : t("scam.share.fail")); });
+      });
+      return;
+    }
+    copyText(text).then(function (ok) {
       toast(ok ? t("scam.share.copied") : t("scam.share.fail"));
     });
   }
