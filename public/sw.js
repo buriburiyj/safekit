@@ -1,5 +1,5 @@
 /* SafeKit service worker — offline app shell. Never caches /api/* (AI proxy). */
-const CACHE = "safekit-v3";
+const CACHE = "safekit-v4";
 const PRECACHE = [
   "/",
   "/index.html",
@@ -18,7 +18,7 @@ const PRECACHE = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
+    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())
   );
 });
 

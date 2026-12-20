@@ -237,6 +237,7 @@
       "sponsor.mailto": "또는 직접 이메일:",
       "sponsor.mailto_link": "yjunclaude@gmail.com",
 
+      "cross.more": "Yjun Lab의 다른 서비스",
       "footer.note": "SafeKit은 참고용 도구이며 법률·수사기관의 공식 판단을 대신하지 않아요.",
       "footer.privacy": "파일 도구는 100% 로컬 처리 · 서버 업로드 0바이트",
       "footer.github": "GitHub",
@@ -479,6 +480,7 @@
       "sponsor.mailto": "Or email directly:",
       "sponsor.mailto_link": "yjunclaude@gmail.com",
 
+      "cross.more": "More from Yjun Lab",
       "footer.note": "SafeKit is a reference tool and does not replace official legal or police judgment.",
       "footer.privacy": "File tools run 100% locally · 0 bytes uploaded",
       "footer.github": "GitHub",
@@ -721,6 +723,7 @@
       "sponsor.mailto": "または直接メール：",
       "sponsor.mailto_link": "yjunclaude@gmail.com",
 
+      "cross.more": "Yjun Lab の他のサービス",
       "footer.note": "SafeKitは参考ツールであり、法律・捜査機関の公式判断に代わるものではありません。",
       "footer.privacy": "ファイルツールは100%ローカル処理 · アップロード 0バイト",
       "footer.github": "GitHub",
