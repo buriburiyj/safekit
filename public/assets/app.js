@@ -135,6 +135,8 @@
       p.classList.toggle("is-active", on);
       p.hidden = !on;
     });
+    var subBox = $("#subscribeBox");
+    if (subBox) subBox.hidden = name === "files";
     if (!skipHash && history.replaceState) {
       try { history.replaceState(null, "", "#" + name); } catch (e) {}
     }
@@ -175,8 +177,7 @@
     var slot = $("#sponsorSlot");
     if (!slot) return;
     var list = R.SPONSORS || [];
-    if (!list.length) { slot.innerHTML = ""; return; }
-    slot.innerHTML = list.map(function (sp) {
+    var html = list.map(function (sp) {
       return '<a class="sponsor-card" href="' + esc(sp.url) + '" target="_blank" rel="noopener sponsored">' +
         '<div class="sponsor-main">' +
         '<div class="sponsor-label">' + esc(t("sponsor.label")) + '<span class="sponsor-badge">' + esc(t("sponsor.house")) + "</span></div>" +
@@ -185,6 +186,119 @@
         "</div>" +
         '<span class="sponsor-cta">' + esc(loc(sp.cta)) + " →</span></a>";
     }).join("");
+    html += '<div class="sponsor-ask-row"><button type="button" class="sponsor-ask" id="sponsorAskBtn">' + esc(t("sponsor.ask")) + "</button></div>";
+    slot.innerHTML = html;
+    var ask = $("#sponsorAskBtn");
+    if (ask) ask.addEventListener("click", openSponsorDialog);
+  }
+
+  /* ---------------------------------------------------------- email subscribe */
+  function setSubStatus(cls, key) {
+    var el = $("#subStatus");
+    if (!el) return;
+    if (!key) { el.hidden = true; el.textContent = ""; el.className = "sub-status"; return; }
+    el.hidden = false;
+    el.className = "sub-status" + (cls ? " " + cls : "");
+    el.textContent = t(key);
+  }
+
+  function submitSubscribe() {
+    var input = $("#subEmail"), btn = $("#subBtn");
+    if (!input || !btn) return;
+    var email = String(input.value || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setSubStatus("err", "sub.err_email"); input.focus(); return; }
+    btn.disabled = true;
+    btn.textContent = t("sub.working");
+    setSubStatus("", "");
+    fetch("/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email, lang: state.lang })
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "bad_response" }; });
+    }).then(function (data) {
+      btn.disabled = false;
+      btn.textContent = t("sub.btn");
+      if (data && data.ok) {
+        lsSet("safekit_sub_email", email);
+        input.value = email;
+        setSubStatus("ok", data.duplicate ? "sub.dup" : "sub.ok");
+      } else if (data && data.error === "invalid_email") {
+        setSubStatus("err", "sub.err_email");
+      } else {
+        setSubStatus("err", "sub.err_net");
+      }
+    }).catch(function () {
+      btn.disabled = false;
+      btn.textContent = t("sub.btn");
+      setSubStatus("err", "sub.err_net");
+    });
+  }
+
+  /* ---------------------------------------------------------- sponsor inquiry */
+  function openSponsorDialog() {
+    var dlg = $("#sponsorDialog");
+    if (!dlg) return;
+    var err = $("#sponsorError"); if (err) { err.hidden = true; err.textContent = ""; }
+    var st = $("#sponsorStatus"); if (st) { st.hidden = true; st.textContent = ""; st.className = "sub-status ok"; }
+    var em = $("#sponsorEmail");
+    if (em && !em.value && state.auth.user && state.auth.user.email) em.value = state.auth.user.email;
+    var ml = $("#sponsorMailto");
+    if (ml) ml.setAttribute("href", "mailto:yjunclaude@gmail.com?subject=" + encodeURIComponent("SafeKit sponsor inquiry"));
+    if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute("open", "");
+    var co = $("#sponsorCompany"); if (co) co.focus();
+  }
+
+  function closeSponsorDialog() {
+    var dlg = $("#sponsorDialog");
+    if (!dlg) return;
+    if (dlg.close) dlg.close(); else dlg.removeAttribute("open");
+  }
+
+  function showSponsorError(key) {
+    var err = $("#sponsorError");
+    if (!err) return;
+    err.textContent = t(key || "sponsor.err_net");
+    err.hidden = false;
+  }
+
+  function submitSponsorInquiry() {
+    var companyEl = $("#sponsorCompany"), emailEl = $("#sponsorEmail"), areaEl = $("#sponsorArea"), msgEl = $("#sponsorMessage");
+    var btn = $("#sponsorSubmit");
+    if (!companyEl || !emailEl || !msgEl || !btn) return;
+    var company = String(companyEl.value || "").trim();
+    var email = String(emailEl.value || "").trim().toLowerCase();
+    var area = areaEl ? areaEl.value : "other";
+    var message = String(msgEl.value || "").trim();
+    var err = $("#sponsorError"); if (err) { err.hidden = true; err.textContent = ""; }
+    var st = $("#sponsorStatus"); if (st) st.hidden = true;
+    if (!company) { showSponsorError("sponsor.err_company"); companyEl.focus(); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { showSponsorError("sponsor.err_email"); emailEl.focus(); return; }
+    if (message.length < 2) { showSponsorError("sponsor.err_message"); msgEl.focus(); return; }
+    btn.disabled = true;
+    btn.textContent = t("sponsor.working");
+    fetch("/api/sponsor-inquiry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ company: company, email: email, area: area, message: message, lang: state.lang })
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "bad_response" }; });
+    }).then(function (data) {
+      btn.disabled = false;
+      btn.textContent = t("sponsor.send");
+      if (data && data.ok) {
+        companyEl.value = "";
+        msgEl.value = "";
+        if (st) { st.hidden = false; st.className = "sub-status ok"; st.textContent = t("sponsor.ok"); }
+      } else if (data && data.error === "invalid_email") showSponsorError("sponsor.err_email");
+      else if (data && data.error === "invalid_company") showSponsorError("sponsor.err_company");
+      else if (data && data.error === "invalid_message") showSponsorError("sponsor.err_message");
+      else showSponsorError("sponsor.err_net");
+    }).catch(function () {
+      btn.disabled = false;
+      btn.textContent = t("sponsor.send");
+      showSponsorError("sponsor.err_net");
+    });
   }
 
   /* ---------------------------------------------------------- SCAM tab */
@@ -1295,6 +1409,24 @@
     });
     $("#plusClose").addEventListener("click", function () { if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); });
     dlg.addEventListener("click", function (e) { if (e.target === dlg && dlg.close) dlg.close(); });
+    var plusSponsorBtn = $("#plusSponsorBtn");
+    if (plusSponsorBtn) plusSponsorBtn.addEventListener("click", function () {
+      if (dlg.close) dlg.close(); else dlg.removeAttribute("open");
+      openSponsorDialog();
+    });
+
+    // Email subscribe + sponsor inquiry dialog
+    var subForm = $("#subForm");
+    if (subForm) subForm.addEventListener("submit", function (e) { e.preventDefault(); submitSubscribe(); });
+    var subEmailEl = $("#subEmail");
+    var savedSub = lsGet("safekit_sub_email");
+    if (subEmailEl && savedSub && !subEmailEl.value) subEmailEl.value = savedSub;
+    var sponsorDlg = $("#sponsorDialog");
+    var sponsorClose = $("#sponsorClose");
+    if (sponsorClose) sponsorClose.addEventListener("click", closeSponsorDialog);
+    if (sponsorDlg) sponsorDlg.addEventListener("click", function (e) { if (e.target === sponsorDlg) closeSponsorDialog(); });
+    var sponsorForm = $("#sponsorForm");
+    if (sponsorForm) sponsorForm.addEventListener("submit", function (e) { e.preventDefault(); submitSponsorInquiry(); });
 
     // Scam input
     var scamInput = $("#scamInput");

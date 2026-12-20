@@ -14,6 +14,9 @@
  *   POST /api/auth/signup · POST /api/auth/login · POST /api/auth/logout · GET /api/auth/me
  *   POST /api/user/sync  (settings + up to 20 history metadata entries)
  *   GET  /api/auth/google/start · GET /api/auth/google/callback  (env GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)
+ * EMAIL CAPTURE + SPONSOR INQUIRIES (KV binding SAFEKIT_KV)
+ *   POST /api/subscribe        {email, lang} → sub:<email> (dedupe) + total_subscribers
+ *   POST /api/sponsor-inquiry  {company, email, area, message, lang} → sponsor:<id>
  * Everything else (scam rules, contract rules, image/PDF tools) runs 100% in the browser.
  * If every free upstream fails, the client keeps the local result — the app never depends on these routes.
  */
@@ -717,6 +720,115 @@ async function handleGoogleCallback(request, url, env) {
   return authRedirect(target, "auth=" + encodeURIComponent(session.token));
 }
 
+/* ================================================================== email capture + sponsor inquiries
+ * POST /api/subscribe        {email, lang} → SAFEKIT_KV sub:<email> (dedupe, stores only email/lang)
+ * POST /api/sponsor-inquiry  {company, email, area, message, lang} → SAFEKIT_KV sponsor:<id>
+ */
+const SUB_RATE_LIMIT = 20;
+const SPONSOR_RATE_LIMIT = 12;
+const subRateMap = new Map();
+const sponsorRateMap = new Map();
+const SPONSOR_EMAIL = "yjunclaude@gmail.com";
+const SPONSOR_AREAS = ["slot", "plan", "other"];
+
+function cleanText(value, maxLen) {
+  return String(value == null ? "" : value)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+async function subscriberCount(env) {
+  let total = 0;
+  let cursor;
+  for (let i = 0; i < 10; i++) {
+    const res = await env.SAFEKIT_KV.list({ prefix: "sub:", cursor });
+    total += (res.keys || []).length;
+    if (res.list_complete || !res.cursor) break;
+    cursor = res.cursor;
+  }
+  return total;
+}
+
+async function handleSubscribe(request, env, origin) {
+  if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, origin);
+  if (!env.SAFEKIT_KV) return json({ ok: false, error: "kv_not_bound" }, 500, origin);
+  const ip = request.headers.get("CF-Connecting-IP") || "anon";
+  if (!checkRate(ip, subRateMap, SUB_RATE_LIMIT)) return json({ ok: false, error: "rate_limited" }, 429, origin);
+  const parsed = await readJsonBody(request, 4096);
+  if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "payload_too_large" ? 413 : 400, origin);
+
+  const email = normalizeEmail(parsed.body.email);
+  if (!validEmail(email)) return json({ ok: false, error: "invalid_email" }, 400, origin);
+  const lang = ["ko", "en", "ja"].includes(parsed.body.lang) ? parsed.body.lang : "ko";
+
+  const key = "sub:" + email;
+  let existing = null;
+  try { existing = await env.SAFEKIT_KV.get(key, "json"); } catch (_) {}
+  const now = new Date().toISOString();
+  let duplicate = false;
+  if (existing) {
+    duplicate = true;
+    if (existing.lang !== lang) {
+      existing.lang = lang;
+      existing.updatedAt = now;
+      try { await env.SAFEKIT_KV.put(key, JSON.stringify(existing)); } catch (_) {}
+    }
+  } else {
+    await env.SAFEKIT_KV.put(key, JSON.stringify({
+      email,
+      lang,
+      topics: ["scam-weekly"],
+      source: "safekit",
+      createdAt: now,
+      updatedAt: now
+    }));
+  }
+  let total = 0;
+  try { total = await subscriberCount(env); } catch (_) {}
+  return json({
+    ok: true,
+    subscribed: true,
+    duplicate,
+    updated: duplicate,
+    email,
+    total_subscribers: total
+  }, 200, origin);
+}
+
+async function handleSponsorInquiry(request, env, origin) {
+  if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, origin);
+  if (!env.SAFEKIT_KV) return json({ ok: false, error: "kv_not_bound" }, 500, origin);
+  const ip = request.headers.get("CF-Connecting-IP") || "anon";
+  if (!checkRate(ip, sponsorRateMap, SPONSOR_RATE_LIMIT)) return json({ ok: false, error: "rate_limited" }, 429, origin);
+  const parsed = await readJsonBody(request, 8192);
+  if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.error === "payload_too_large" ? 413 : 400, origin);
+
+  const company = cleanText(parsed.body.company, 120);
+  const email = normalizeEmail(parsed.body.email);
+  const message = cleanText(parsed.body.message, 1500);
+  const area = SPONSOR_AREAS.includes(parsed.body.area) ? parsed.body.area : "other";
+  const lang = ["ko", "en", "ja"].includes(parsed.body.lang) ? parsed.body.lang : "ko";
+
+  if (company.length < 1) return json({ ok: false, error: "invalid_company" }, 400, origin);
+  if (!validEmail(email)) return json({ ok: false, error: "invalid_email" }, 400, origin);
+  if (message.length < 2) return json({ ok: false, error: "invalid_message" }, 400, origin);
+
+  const id = "sp_" + Date.now().toString(36) + "_" + randomHex(5);
+  const record = {
+    id,
+    company,
+    email,
+    area,
+    message,
+    lang,
+    source: "safekit",
+    createdAt: new Date().toISOString()
+  };
+  await env.SAFEKIT_KV.put("sponsor:" + id, JSON.stringify(record));
+  return json({ ok: true, received: true, id, mailto: SPONSOR_EMAIL }, 200, origin);
+}
+
 async function handleAuthRoute(request, url, env) {
   const origin = corsOrigin(request);
   const path = url.pathname;
@@ -775,12 +887,21 @@ export default {
         ocrProviders: OCR_PROVIDERS.map((p) => p.id),
         ocrModels: OCR_PROVIDERS.map((p) => p.model),
         auth_configured: !!(env && env.SAFEKIT_KV && env.AUTH_SECRET),
-        google_configured: !!(env && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.AUTH_SECRET && env.SAFEKIT_KV)
+        google_configured: !!(env && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.AUTH_SECRET && env.SAFEKIT_KV),
+        subscribe_configured: !!(env && env.SAFEKIT_KV),
+        sponsor_configured: !!(env && env.SAFEKIT_KV)
       }, 200, corsOrigin(request));
     }
 
     if (url.pathname.indexOf("/api/auth/") === 0 || url.pathname === "/api/user/sync") {
       return handleAuthRoute(request, url, env);
+    }
+
+    if (url.pathname === "/api/subscribe" || url.pathname === "/api/sponsor-inquiry") {
+      const origin = corsOrigin(request);
+      if (request.method === "OPTIONS") return preflight(origin);
+      if (url.pathname === "/api/subscribe") return handleSubscribe(request, env, origin);
+      return handleSponsorInquiry(request, env, origin);
     }
 
     if (url.pathname === "/api/ocr") {

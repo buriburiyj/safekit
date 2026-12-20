@@ -245,6 +245,19 @@
       </div>
     </section>
 
+    <section class="subscribe-box" id="subscribeBox" aria-labelledby="subTitle">
+      <div class="sub-copy">
+        <strong id="subTitle" data-i18n="sub.title">매주 최신 스미싱·사기 수법 알림</strong>
+        <span data-i18n="sub.desc">새로 나온 사기 문자·링크 수법과 예방 팁을 이메일로 간단히 받아보세요.</span>
+      </div>
+      <form class="sub-form" id="subForm" novalidate>
+        <label class="sr-only" for="subEmail" data-i18n="sub.email">알림 받을 이메일</label>
+        <input type="email" id="subEmail" autocomplete="email" inputmode="email" spellcheck="false" autocapitalize="off" data-i18n-placeholder="sub.email_ph" placeholder="you@example.com" />
+        <button type="submit" class="btn primary sub-btn" id="subBtn" data-i18n="sub.btn">구독하기</button>
+      </form>
+      <p class="sub-status" id="subStatus" role="status" aria-live="polite" hidden></p>
+    </section>
+
     <div class="sponsor-slot" id="sponsorSlot"></div>
   </main>
 
@@ -286,6 +299,46 @@
     </li>
   </ul>
   <p class="plus-note" data-i18n="plus.note">PLUS는 아직 판매하지 않아요. 지금은 모든 기능을 무료로 쓸 수 있어요.</p>
+  <button type="button" class="btn ghost plus-ask" id="plusSponsorBtn" data-i18n="sponsor.ask">스폰서·광고 문의</button>
+</dialog>
+
+<dialog id="sponsorDialog" class="plus-dialog sponsor-dialog" aria-labelledby="sponsorTitle">
+  <div class="plus-head">
+    <div>
+      <h2 id="sponsorTitle" data-i18n="sponsor.title">스폰서·광고 문의</h2>
+      <p class="plus-sub" data-i18n="sponsor.sub">SafeKit 스폰서 슬롯·제휴를 제안해 주세요.</p>
+    </div>
+    <button type="button" id="sponsorClose" class="icon-btn" data-i18n-aria="sponsor.close" aria-label="닫기">✕</button>
+  </div>
+  <form id="sponsorForm" class="sponsor-form" novalidate>
+    <label class="auth-field">
+      <span data-i18n="sponsor.company">회사·서비스명</span>
+      <input type="text" id="sponsorCompany" maxlength="120" autocomplete="organization" data-i18n-placeholder="sponsor.company_ph" placeholder="회사 또는 서비스 이름" />
+    </label>
+    <label class="auth-field">
+      <span data-i18n="sponsor.email">답장 받을 이메일</span>
+      <input type="email" id="sponsorEmail" maxlength="254" autocomplete="email" inputmode="email" spellcheck="false" autocapitalize="off" data-i18n-placeholder="sponsor.email_ph" placeholder="you@example.com" />
+    </label>
+    <label class="auth-field">
+      <span data-i18n="sponsor.area">희망 영역</span>
+      <select id="sponsorArea">
+        <option value="slot" data-i18n="sponsor.area.slot">스폰서 슬롯</option>
+        <option value="plan" data-i18n="sponsor.area.plan">플랜·제휴</option>
+        <option value="other" data-i18n="sponsor.area.other">기타</option>
+      </select>
+    </label>
+    <label class="auth-field">
+      <span data-i18n="sponsor.message">메시지</span>
+      <textarea id="sponsorMessage" rows="3" maxlength="1500" data-i18n-placeholder="sponsor.message_ph" placeholder="제안 내용을 간단히 적어 주세요."></textarea>
+    </label>
+    <p class="auth-error" id="sponsorError" role="alert" hidden></p>
+    <p class="sub-status ok" id="sponsorStatus" role="status" aria-live="polite" hidden></p>
+    <button type="submit" class="btn primary auth-submit" id="sponsorSubmit" data-i18n="sponsor.send">문의 보내기</button>
+  </form>
+  <p class="plus-note sponsor-mailto">
+    <span data-i18n="sponsor.mailto">또는 직접 이메일:</span>
+    <a id="sponsorMailto" href="mailto:yjunclaude@gmail.com?subject=SafeKit%20sponsor%20inquiry" data-i18n="sponsor.mailto_link">yjunclaude@gmail.com</a>
+  </p>
 </dialog>
 
 <dialog id="authDialog" class="auth-dialog" aria-labelledby="authTitle">

@@ -55,8 +55,8 @@ public/
     rules.js               탐지 규칙·샘플·SPONSORS 배열
     analyze.js             스미싱 점수 엔진 + 약관 조항 탐지/요약
     files.js               이미지 압축·EXIF 제거·ZIP(store)·순수 JS PDF 작성
-    app.js                 UI 상태·이벤트·AI 호출·OCR 리사이즈/업로드·로그인/동기화·PWA 설치 배너·스폰서 슬롯
-  _worker.js               /api/analyze·/api/ocr·/api/auth/*·/api/user/sync·/api/health (KV SAFEKIT_KV)
+    app.js                 UI 상태·이벤트·AI 호출·OCR 리사이즈/업로드·로그인/동기화·PWA 설치 배너·스폰서 슬롯·이메일 구독·스폰서 문의
+  _worker.js               /api/analyze·/api/ocr·/api/auth/*·/api/user/sync·/api/subscribe·/api/sponsor-inquiry·/api/health (KV SAFEKIT_KV)
   _routes.json             /api/* 만 워커로 라우팅
   _headers                 CSP·보안·캐시 헤더
   manifest.webmanifest     PWA
@@ -74,6 +74,8 @@ shots/                     실배포 검증 스크린샷 17장(기본·OCR·PWA�
 ## 수익화 · 확장 포인트
 
 - **스폰서 슬롯**: `public/assets/rules.js` 의 `SPONSORS` 배열 하나로 관리(현재 운영자 추천 1건). 각 항목은 `{ id, url, title{ko,en,ja}, desc{...}, cta{...} }`.
+- **이메일 유입**: 사기 판별·약관 체크 탭 하단 구독 박스 → `POST /api/subscribe` (`sub:<email>` 중복 방지 저장, `total_subscribers` 반환).
+- **스폰서·광고 문의**: 스폰서 슬롯 아래·PLUS 다이얼로그의 `스폰서·광고 문의` 버튼 → 모달(회사명·이메일·희망 영역·메시지) → `POST /api/sponsor-inquiry` (`sponsor:<id>` 저장) + `yjunclaude@gmail.com` mailto 폴백.
 - **SafeKit PLUS 미리보기**: 헤더 `PLUS` 버튼 → 광고 제거 · 무제한 AI 심층 분석 · 일괄 처리 혜택 소개 다이얼로그(정식 출시 예정).
 - 자매 프로젝트(`free-ai`, `free-stack`) 파일은 건드리지 않은 독립 제품이라 허브에서 링크만 추가하면 됩니다.
 

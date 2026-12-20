@@ -107,7 +107,8 @@ def choose_file(page, files):
     page.set_input_files("#fileInput", [str(f) for f in files])
 
 
-def desktop_flow(browser, base, shots, dl_dir, do_ai):
+def desktop_flow(browser, base, shots, dl_dir, do_ai, acct=None):
+    live = base.startswith("http") and "127.0.0.1" not in base
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="ko-KR", accept_downloads=True, color_scheme="light")
     try:
         ctx.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -137,6 +138,71 @@ def desktop_flow(browser, base, shots, dl_dir, do_ai):
     check("PLUS preview dialog opens with 3 benefits", plus_open and plus_items == 3, (plus_open, plus_items))
     page.click("#plusClose")
     page.wait_for_timeout(100)
+
+    # --- email subscribe box + sponsor inquiry dialog
+    check("subscribe box visible with one-line email form",
+          page.locator("#subscribeBox").is_visible() and page.locator("#subForm #subEmail").count() == 1 and page.locator("#subBtn").count() == 1)
+    sub_fit = page.evaluate("() => { const el = document.querySelector('#subscribeBox'); const r = el.getBoundingClientRect(); return r.left >= -1 && r.right <= window.innerWidth + 1; }")
+    check("subscribe box fits within viewport", sub_fit)
+    page.fill("#subEmail", "not-an-email")
+    page.click("#subBtn")
+    page.wait_for_timeout(150)
+    check("subscribe invalid email → inline error (no request)",
+          not page.evaluate("() => document.querySelector('#subStatus').hidden") and "이메일" in read_text(page, "#subStatus"), read_text(page, "#subStatus"))
+
+    sponsor_btn = page.locator("#sponsorAskBtn")
+    check("sponsor inquiry button rendered in sponsor slot",
+          sponsor_btn.count() == 1 and "스폰서" in (sponsor_btn.text_content() or ""))
+    sponsor_btn.click()
+    page.wait_for_timeout(180)
+    sp_fields = page.evaluate("""() => ({
+        open: !!document.querySelector('#sponsorDialog').open,
+        company: document.querySelectorAll('#sponsorCompany').length,
+        email: document.querySelectorAll('#sponsorEmail').length,
+        areas: document.querySelectorAll('#sponsorArea option').length,
+        message: document.querySelectorAll('#sponsorMessage').length,
+        mailto: (document.querySelector('#sponsorMailto') || {}).href || ''
+    })""")
+    check("sponsor dialog: 4 fields (company/email/area/message) + mailto fallback",
+          sp_fields["open"] and sp_fields["company"] == 1 and sp_fields["email"] == 1 and sp_fields["areas"] == 3 and sp_fields["message"] == 1 and "yjunclaude@gmail.com" in sp_fields["mailto"], sp_fields)
+    page.screenshot(path=str(shots / "18-desktop-sponsor-dialog.png"))
+    page.click("#sponsorSubmit")
+    page.wait_for_timeout(150)
+    check("sponsor empty company → inline validation error", page.locator("#sponsorError").is_visible())
+    if live and acct:
+        page.fill("#sponsorCompany", "SafeKit Verify Co")
+        page.fill("#sponsorEmail", acct["email"])
+        page.select_option("#sponsorArea", "slot")
+        page.fill("#sponsorMessage", "Live verification test inquiry (safe to ignore)")
+        page.click("#sponsorSubmit")
+        page.wait_for_function("() => !document.querySelector('#sponsorSubmit').disabled && (!document.querySelector('#sponsorStatus').hidden || !document.querySelector('#sponsorError').hidden)", timeout=20000)
+        sp_ok = page.evaluate("() => !document.querySelector('#sponsorStatus').hidden && document.querySelector('#sponsorStatus').classList.contains('ok')")
+        check("sponsor inquiry POST /api/sponsor-inquiry succeeds live", sp_ok, read_text(page, "#sponsorStatus") + " | " + read_text(page, "#sponsorError"))
+    page.click("#sponsorClose")
+    page.wait_for_timeout(150)
+    check("sponsor dialog closes", page.evaluate("() => !document.querySelector('#sponsorDialog').open"))
+
+    page.click("#plusBtn")
+    page.wait_for_timeout(150)
+    page.click("#plusSponsorBtn")
+    page.wait_for_timeout(150)
+    check("PLUS dialog sponsor button opens sponsor dialog",
+          page.evaluate("() => !!document.querySelector('#sponsorDialog').open && !document.querySelector('#plusDialog').open"))
+    page.click("#sponsorClose")
+    page.wait_for_timeout(120)
+
+    if live and acct:
+        page.fill("#subEmail", acct["email"])
+        page.click("#subBtn")
+        page.wait_for_function("() => !document.querySelector('#subBtn').disabled && !document.querySelector('#subStatus').hidden", timeout=20000)
+        sub_ok = page.evaluate("() => document.querySelector('#subStatus').classList.contains('ok') && document.querySelector('#subStatus').textContent.length > 5")
+        check("subscribe POST /api/subscribe succeeds live", sub_ok, read_text(page, "#subStatus"))
+        page.wait_for_timeout(350)
+        page.click("#subBtn")
+        page.wait_for_function("() => !document.querySelector('#subBtn').disabled && !document.querySelector('#subStatus').hidden", timeout=20000)
+        dup_txt = read_text(page, "#subStatus")
+        check("subscribe duplicate → already-subscribed message", "이미 구독" in dup_txt, dup_txt)
+        page.screenshot(path=str(shots / "19-desktop-subscribe.png"))
 
     # --- theme toggle
     bg_light = page.evaluate("() => getComputedStyle(document.body).backgroundColor")
@@ -271,6 +337,7 @@ def desktop_flow(browser, base, shots, dl_dir, do_ai):
     badge = read_text(page, ".local-badge")
     check("files tab shows 0-byte upload badge", "0바이트" in badge, badge)
     check("files tab initial no overflow", overflow_px(page) <= 1, overflow_px(page))
+    check("subscribe box hidden on local files tab", page.evaluate("() => document.querySelector('#subscribeBox').hidden"))
     req_mark = len(requests)
     choose_file(page, IMG_FILES)
     wait_compress_done(page, 3)
@@ -396,6 +463,8 @@ def mobile_flow(browser, base, shots, dl_dir):
     page.wait_for_timeout(500)
 
     check("mobile 390x844: no horizontal overflow at load", overflow_px(page) <= 1, overflow_px(page))
+    m_sub_fit = page.evaluate("() => { const el = document.querySelector('#subscribeBox'); const r = el.getBoundingClientRect(); return !!el && r.left >= -1 && r.right <= window.innerWidth + 1; }")
+    check("mobile: subscribe box fits viewport, no overflow", m_sub_fit and overflow_px(page) <= 1, overflow_px(page))
     tab_fit = page.evaluate("""() => Array.from(document.querySelectorAll('.tab')).map(t => ({txt: t.textContent.trim(), sw: t.scrollWidth, cw: t.clientWidth}))""")
     check("mobile: all 3 tab labels fully visible (not truncated)", all(t["sw"] <= t["cw"] + 1 for t in tab_fit), tab_fit)
     head_fit = page.evaluate("() => { const el = document.querySelector('.topbar-in'); return el.scrollWidth <= el.clientWidth + 1; }")
@@ -722,7 +791,7 @@ def main():
     print(f"Testing {base} (AI={'on' if args.ai else 'off'}) account={acct['email']}")
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--no-sandbox"])
-        desktop_flow(browser, base, shots, dl_dir, args.ai)
+        desktop_flow(browser, base, shots, dl_dir, args.ai, acct)
         if args.base:
             ocr_pwa_auth_desktop(browser, base, shots, acct)
         mobile_flow(browser, base, shots, dl_dir)
