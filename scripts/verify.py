@@ -6,8 +6,10 @@ Usage (needs LD_LIBRARY_PATH=/workspace/deps/root/usr/lib/x86_64-linux-gnu:/work
   python3 scripts/verify.py --base https://yjun-safekit.pages.dev/ --ai
 """
 import argparse
+import base64
 import functools
 import http.server
+import io
 import json
 import shutil
 import socketserver
@@ -17,12 +19,15 @@ import zipfile
 from pathlib import Path
 
 import pymupdf
+from PIL import Image
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 IMGS = HERE / "test-images"
 IMG_FILES = [IMGS / "photo-gps.jpg", IMGS / "poster.png", IMGS / "receipt.webp"]
+IMG_OCR_SMISHING = IMGS / "smishing-ko.png"
+IMG_OCR_CONTRACT = IMGS / "contract-ko.png"
 
 results = []
 
@@ -435,6 +440,263 @@ def mobile_flow(browser, base, shots, dl_dir):
     ctx.close()
 
 
+
+def _dispatch_install_prompt(page):
+    page.evaluate("""() => {
+      window.__prompted = window.__prompted || 0;
+      const ev = new Event('beforeinstallprompt');
+      ev.prompt = () => { window.__prompted++; };
+      ev.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(ev);
+    }""")
+
+
+def ocr_pwa_auth_desktop(browser, base, shots, acct):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="ko-KR", color_scheme="light")
+    page = ctx.new_page()
+    errors, bad_responses, requests = [], [], []
+    attach_logs(page, errors, bad_responses, requests)
+    page.goto(base, wait_until="load")
+    page.wait_for_timeout(500)
+
+    # ---- PWA install banner (Chromium beforeinstallprompt)
+    _dispatch_install_prompt(page)
+    page.wait_for_timeout(180)
+    bar_visible = page.evaluate("() => !document.querySelector('#pwaBar').hidden")
+    bar_mode = page.evaluate("() => document.querySelector('#pwaBar').getAttribute('data-mode')")
+    btn_txt = read_text(page, "#pwaInstallBtn")
+    check("desktop PWA: beforeinstallprompt → 📲 앱으로 설치 banner", bar_visible and bar_mode == "install" and page.locator("#pwaInstallBtn").is_visible() and "앱으로 설치" in btn_txt, (bar_visible, bar_mode, btn_txt))
+    page.screenshot(path=str(shots / "11-desktop-pwa-install.png"))
+    page.click("#pwaInstallBtn")
+    page.wait_for_timeout(250)
+    prompted = page.evaluate("() => window.__prompted")
+    bar_hidden = page.evaluate("() => document.querySelector('#pwaBar').hidden")
+    check("desktop PWA: install button triggers prompt & hides banner", prompted == 1 and bar_hidden, (prompted, bar_hidden))
+    _dispatch_install_prompt(page)
+    page.wait_for_timeout(150)
+    page.click("#pwaCloseBtn")
+    page.wait_for_timeout(150)
+    closed = page.evaluate("() => localStorage.getItem('safekit_pwa_dismissed') === '1' && document.querySelector('#pwaBar').hidden")
+    _dispatch_install_prompt(page)
+    page.wait_for_timeout(150)
+    stays_hidden = page.evaluate("() => document.querySelector('#pwaBar').hidden")
+    check("desktop PWA: close remembers dismissal in localStorage", closed and stays_hidden, (closed, stays_hidden))
+
+    # ---- OCR: scam photo upload → /api/ocr → auto-fill → gauge
+    ocr_posts = []
+
+    def on_req(r):
+        if r.url.endswith("/api/ocr") and r.method == "POST":
+            try:
+                ocr_posts.append(r.post_data_json)
+            except Exception:
+                pass
+
+    page.on("request", on_req)
+    page.set_input_files("#scamOcrFile", str(IMG_OCR_SMISHING))
+    page.wait_for_function(
+        "() => { const v = document.querySelector('#scamInput').value; return /CJ/.test(v) && /cjlogis/i.test(v); }",
+        timeout=90000,
+    )
+    page.wait_for_selector("#scamCard", timeout=10000)
+    page.wait_for_timeout(350)
+    text_val = page.input_value("#scamInput")
+    score = eval_score(page)
+    lvl = page.eval_on_selector("#scamCard", "el => el.className")
+    panel_state = page.get_attribute("#scamOcrPanel", "data-state")
+    panel_visible = page.locator("#scamOcrPanel").is_visible()
+    thumb_ok = page.evaluate("() => { const t = document.querySelector('#scamOcrThumb'); return !!(t && t.naturalWidth > 0 && t.naturalWidth <= 1280); }")
+    check("OCR scam: smishing image → text auto-filled from /api/ocr", "CJ대한통운" in text_val and "cjlogis-top.xyz" in text_val and "배송" in text_val, text_val[:200])
+    check("OCR scam: auto-runs local engine → danger gauge", "lvl-danger" in lvl and score >= 50, (lvl, score))
+    check("OCR scam: preview thumbnail + done status shown", panel_visible and panel_state == "done" and thumb_ok, (panel_visible, panel_state, thumb_ok))
+    resized_ok = False
+    sent_w = 0
+    if ocr_posts and isinstance(ocr_posts[0], dict):
+        img_data = ocr_posts[0].get("image", "")
+        if img_data.startswith("data:image/jpeg;base64,"):
+            raw = base64.b64decode(img_data.split(",", 1)[1])
+            im = Image.open(io.BytesIO(raw))
+            sent_w = im.width
+            resized_ok = im.width == 1280 and im.format == "JPEG"
+    check("OCR upload: resized via canvas to JPEG 1280px before sending", resized_ok and len(ocr_posts) == 1, (sent_w, len(ocr_posts)))
+    check("OCR scam: no horizontal overflow", overflow_px(page) <= 1, overflow_px(page))
+    page.screenshot(path=str(shots / "08-desktop-ocr-scam.png"), full_page=True)
+
+    # ---- OCR rate-limit friendly inline message (mocked upstream_limited)
+    def rate_handler(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": False, "error": "upstream_limited"}))
+
+    page.route("**/api/ocr", rate_handler)
+    page.click("#scamClear")
+    page.wait_for_timeout(150)
+    page.set_input_files("#scamOcrFile", str(IMG_OCR_SMISHING))
+    page.wait_for_function("() => document.querySelector('#scamOcrPanel').getAttribute('data-state') === 'error'", timeout=20000)
+    rate_txt = read_text(page, "#scamOcrStatus")
+    check("OCR limit: 429/limit → friendly inline hint", "무료 AI 인식 한도" in rate_txt and "0.01초" in rate_txt, rate_txt[:200])
+    page.screenshot(path=str(shots / "12-desktop-ocr-limit.png"))
+    page.unroute("**/api/ocr", rate_handler)
+    page.click("#scamClear")
+    page.wait_for_timeout(150)
+
+    # ---- OCR: terms contract photo upload
+    page.click("#tab-terms")
+    page.wait_for_timeout(200)
+    page.set_input_files("#termsOcrFile", str(IMG_OCR_CONTRACT))
+    page.wait_for_function(
+        "() => { const v = document.querySelector('#termsInput').value; return /자동결제|자동으로/.test(v) && /환불/.test(v); }",
+        timeout=90000,
+    )
+    page.wait_for_selector("#termsSummary", timeout=10000)
+    page.wait_for_timeout(350)
+    t_val = page.input_value("#termsInput")
+    n_find = page.locator("#termsFindings .finding").count()
+    n_sum = page.locator("#termsSummary .summary-list li").count()
+    check("OCR terms: contract image → text auto-filled + toxic findings", ("환불" in t_val) and n_find >= 3 and n_sum == 3, (t_val[:140], n_find, n_sum))
+    check("OCR terms: panel done + no overflow", page.get_attribute("#termsOcrPanel", "data-state") == "done" and overflow_px(page) <= 1, overflow_px(page))
+    page.screenshot(path=str(shots / "09-desktop-ocr-terms.png"), full_page=True)
+    page.click("#termsClear")
+    page.wait_for_timeout(150)
+
+    # ---- Auth: signup → header → sync history → settings → reload → logout
+    page.click("#authBtn")
+    page.wait_for_timeout(200)
+    check("auth: header 로그인 button opens dialog", page.evaluate("() => document.querySelector('#authDialog').open"))
+    page.click("#authTabSignup")
+    page.wait_for_timeout(120)
+    page.fill("#authEmail", acct["email"])
+    page.fill("#authPassword", acct["password"])
+    page.fill("#authPassword2", acct["password"])
+    page.click("#authSubmit")
+    page.wait_for_selector("#authLogoutBtnTop", timeout=30000)
+    page.wait_for_timeout(700)
+    header_email = read_text(page, ".auth-email")
+    check("auth signup: header shows email + avatar + logout", header_email == acct["email"] and page.locator("#authLogoutBtnTop").is_visible() and page.locator("#accountChip .avatar").count() == 1, header_email)
+    sync_txt = read_text(page, "#accountSync")
+    check("auth signup: account view + cloud sync label", page.locator("#authSignedIn").is_visible() and read_text(page, "#accountEmail") == acct["email"] and "동기화" in sync_txt, sync_txt)
+    page.screenshot(path=str(shots / "10-desktop-auth.png"))
+    page.click("#authClose")
+    page.wait_for_timeout(150)
+
+    page.click("#tab-scam")
+    page.wait_for_timeout(150)
+    page.click("#scamChips .chip >> nth=0")
+    page.wait_for_timeout(300)
+    page.click("#tab-terms")
+    page.wait_for_timeout(150)
+    page.click("#termsChips .chip >> nth=1")
+    page.wait_for_timeout(1400)
+    me = page.evaluate("""async () => { const r = await fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + localStorage.getItem('safekit_token') } }); return r.json(); }""")
+    hist = me.get("history", []) if isinstance(me, dict) else []
+    ok_hist = bool(me.get("ok")) and len(hist) >= 2 and hist[0].get("type") in ("scam", "terms") and len(hist[0].get("snippet", "")) <= 140 and all(("text" not in h and "image" not in h) for h in hist)
+    check("sync: recent history saved (≤20, text-summary metadata only)", ok_hist, [(h.get("type"), h.get("snippet", "")[:24]) for h in hist[:3]])
+
+    page.click("#themeBtn")
+    page.wait_for_timeout(150)
+    page.click(".lang-switch button[data-lang='en']")
+    page.wait_for_timeout(1000)
+    page.reload(wait_until="load")
+    page.wait_for_timeout(1100)
+    page.wait_for_selector("#authLogoutBtnTop", timeout=15000)
+    page.wait_for_timeout(400)
+    persisted = page.evaluate("() => ({ theme: document.documentElement.getAttribute('data-theme'), lang: document.documentElement.lang, email: (document.querySelector('.auth-email') || {}).textContent || '' })")
+    check("auth: session persists after reload + cloud theme/lang restored", persisted["email"] == acct["email"] and persisted["theme"] == "dark" and persisted["lang"] == "en", persisted)
+    page.click("#accountChip")
+    page.wait_for_timeout(250)
+    hist_count = page.locator("#historyList .history-item").count()
+    check("sync: history list restored after reload in account dialog", hist_count >= 2, hist_count)
+    page.screenshot(path=str(shots / "13-desktop-auth-reload.png"))
+    page.click("#authLogoutBtn")
+    page.wait_for_timeout(450)
+    logged_out = page.locator("#authBtn").count() == 1 and not page.evaluate("() => localStorage.getItem('safekit_token')")
+    check("auth: logout returns header to 로그인 and clears token", logged_out)
+    page.click(".lang-switch button[data-lang='ko']")
+    page.wait_for_timeout(250)
+    page.click("#themeBtn")
+    page.wait_for_timeout(150)
+
+    check("desktop extras: zero console/page errors", len(errors) == 0, errors[:5])
+    check("desktop extras: zero failed/4xx responses", len(bad_responses) == 0, bad_responses[:5])
+    ctx.close()
+
+
+def mobile_extras(browser, base, shots, acct):
+    iphone_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+
+    # ---- iPhone Safari: 1-line Add-to-Home-Screen banner + dismissal persisted
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR", user_agent=iphone_ua, color_scheme="light")
+    page = ctx.new_page()
+    errors, bad_responses, requests = [], [], []
+    attach_logs(page, errors, bad_responses, requests)
+    page.goto(base, wait_until="load")
+    page.wait_for_timeout(500)
+    ios_visible = page.evaluate("() => !document.querySelector('#pwaBar').hidden && document.querySelector('#pwaBar').getAttribute('data-mode') === 'ios'")
+    ios_txt = read_text(page, ".pwa-ios") if ios_visible else ""
+    btn_hidden = not page.locator("#pwaInstallBtn").is_visible()
+    check("iPhone Safari: '공유(↑) → 홈 화면에 추가' 1-line banner", ios_visible and "공유(↑)" in ios_txt and "홈 화면에 추가" in ios_txt and btn_hidden, (ios_visible, ios_txt))
+    check("iPhone Safari: no overflow with PWA banner", overflow_px(page) <= 1, overflow_px(page))
+    page.screenshot(path=str(shots / "14-mobile-pwa-ios.png"))
+    page.tap("#pwaCloseBtn")
+    page.wait_for_timeout(150)
+    closed = page.evaluate("() => document.querySelector('#pwaBar').hidden && localStorage.getItem('safekit_pwa_dismissed') === '1'")
+    page.reload(wait_until="load")
+    page.wait_for_timeout(450)
+    still = page.evaluate("() => document.querySelector('#pwaBar').hidden")
+    check("iPhone Safari: PWA close remembered after reload", closed and still, (closed, still))
+    check("iPhone extras: zero console errors", len(errors) == 0, errors[:5])
+    ctx.close()
+
+    # ---- Standalone mode: banner hidden
+    ctx2 = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR", user_agent=iphone_ua, color_scheme="light")
+    ctx2.add_init_script("""Object.defineProperty(navigator, 'standalone', { get: () => true });
+      const _mm = window.matchMedia.bind(window);
+      window.matchMedia = (q) => (String(q).indexOf('display-mode: standalone') >= 0) ? { matches: true, media: q, addEventListener(){}, removeEventListener(){} } : _mm(q);""")
+    pg2 = ctx2.new_page()
+    pg2.goto(base, wait_until="load")
+    pg2.wait_for_timeout(450)
+    check("PWA banner hidden when running standalone", pg2.evaluate("() => document.querySelector('#pwaBar').hidden"))
+    ctx2.close()
+
+    # ---- Mobile Chrome (Android-like): install banner + logged-in header + mobile OCR
+    ctx3 = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR", color_scheme="light")
+    page = ctx3.new_page()
+    errors, bad_responses, requests = [], [], []
+    attach_logs(page, errors, bad_responses, requests)
+    page.goto(base, wait_until="load")
+    page.wait_for_timeout(450)
+    _dispatch_install_prompt(page)
+    page.wait_for_timeout(180)
+    btn_txt = read_text(page, "#pwaInstallBtn")
+    m_visible = page.evaluate("() => !document.querySelector('#pwaBar').hidden && document.querySelector('#pwaBar').getAttribute('data-mode') === 'install'")
+    check("mobile Chrome: 📲 앱으로 설치 banner + button", m_visible and page.locator("#pwaInstallBtn").is_visible() and "앱으로 설치" in btn_txt, (m_visible, btn_txt))
+    page.screenshot(path=str(shots / "15-mobile-pwa-install.png"))
+    page.tap("#pwaCloseBtn")
+    page.wait_for_timeout(150)
+
+    page.tap("#authBtn")
+    page.wait_for_timeout(200)
+    page.fill("#authEmail", acct["email"])
+    page.fill("#authPassword", acct["password"])
+    page.tap("#authSubmit")
+    page.wait_for_selector("#authLogoutBtnTop", timeout=30000)
+    page.wait_for_timeout(600)
+    head_fit = page.evaluate("() => { const el = document.querySelector('.topbar-in'); return el.scrollWidth <= el.clientWidth + 1; }")
+    check("mobile logged-in: avatar + logout in header, fits, no overflow", head_fit and page.locator("#accountChip .avatar").count() == 1 and page.locator("#authLogoutBtnTop").is_visible() and overflow_px(page) <= 1, (head_fit, overflow_px(page)))
+    page.screenshot(path=str(shots / "16-mobile-loggedin.png"))
+    page.tap("#authClose")
+    page.wait_for_timeout(200)
+    page.tap("#authLogoutBtnTop")
+    page.wait_for_timeout(400)
+
+    page.set_input_files("#scamOcrFile", str(IMG_OCR_SMISHING))
+    page.wait_for_function("() => /CJ/.test(document.querySelector('#scamInput').value) && /cjlogis/i.test(document.querySelector('#scamInput').value)", timeout=90000)
+    page.wait_for_selector("#scamCard", timeout=10000)
+    page.wait_for_timeout(350)
+    check("mobile OCR: photo upload → auto-fill → danger gauge, no overflow", "lvl-danger" in page.eval_on_selector("#scamCard", "el => el.className") and overflow_px(page) <= 1, overflow_px(page))
+    page.screenshot(path=str(shots / "17-mobile-ocr-scam.png"), full_page=True)
+    check("mobile extras: zero console errors", len(errors) == 0, errors[:5])
+    check("mobile extras: zero failed/4xx responses", len(bad_responses) == 0, bad_responses[:5])
+    ctx3.close()
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default=None)
@@ -452,22 +714,27 @@ def main():
         srv, port = serve(str(ROOT / "public"))
         base = f"http://127.0.0.1:{port}/"
 
-    for f in IMG_FILES:
+    for f in IMG_FILES + [IMG_OCR_SMISHING, IMG_OCR_CONTRACT]:
         if not f.exists():
             raise SystemExit(f"missing test image {f} — run scripts/make_test_images.py first")
 
-    print(f"Testing {base} (AI={'on' if args.ai else 'off'})")
+    acct = {"email": f"safekit-verify-{int(time.time())}@example.com", "password": "SafeKit1234!"}
+    print(f"Testing {base} (AI={'on' if args.ai else 'off'}) account={acct['email']}")
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--no-sandbox"])
         desktop_flow(browser, base, shots, dl_dir, args.ai)
+        if args.base:
+            ocr_pwa_auth_desktop(browser, base, shots, acct)
         mobile_flow(browser, base, shots, dl_dir)
+        if args.base:
+            mobile_extras(browser, base, shots, acct)
         browser.close()
     if srv:
         srv.shutdown()
 
     passed = sum(1 for r in results if r["ok"])
     total = len(results)
-    (shots / "results.json").write_text(json.dumps({"base": base, "passed": passed, "total": total, "results": results}, ensure_ascii=False, indent=2))
+    (shots / "results.json").write_text(json.dumps({"base": base, "passed": passed, "total": total, "test_account": acct["email"], "results": results}, ensure_ascii=False, indent=2))
     print(f"\nSUMMARY: {passed}/{total} passed")
     if passed != total:
         print("FAILED:")

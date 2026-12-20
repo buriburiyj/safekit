@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <title>SafeKit — 스미싱·사기 판별, 약관 독소조항 체크, 로컬 이미지·PDF 도구</title>
-<meta name="description" content="스미싱 문자·링크를 0.01초에 판별하고, 약관·계약서 독소조항을 찾고, 이미지 압축·위치정보 제거·PDF 합치기를 서버 업로드 없이 무료로 처리하세요." />
+<meta name="description" content="스미싱 문자·링크를 0.01초에 판별하고, 사진·캡처 속 글자를 읽어 바로 검사하고, 약관·계약서 독소조항과 이미지 압축·위치정보 제거·PDF 합치기를 무료로 처리하세요." />
 <link rel="canonical" href="https://yjun-safekit.pages.dev/" />
 <link rel="alternate" hreflang="ko" href="https://yjun-safekit.pages.dev/" />
 <link rel="alternate" hreflang="en" href="https://yjun-safekit.pages.dev/" />
@@ -73,7 +73,9 @@
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "KRW" },
   "featureList": [
     "스미싱·사기 링크/문자 0.01초 규칙 판별 (단축 URL, IP, 유사 도메인, 사칭 문구)",
+    "사진·스크린샷 OCR로 스미싱 문자·계약서 바로 판독",
     "약관·계약서 독소조항 자동 탐지와 핵심 3줄 요약",
+    "이메일·Google 로그인으로 설정·최근 판독 기록 클라우드 동기화",
     "서버 업로드 0% 이미지 압축·EXIF/GPS 제거 및 이미지→PDF 합치기",
     "한국어 · English · 日本語, 라이트/다크 모드, PWA"
   ],
@@ -112,6 +114,7 @@
           <svg class="ico-sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
           <svg class="ico-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         </button>
+        <div class="auth-area" id="authArea"></div>
         <button type="button" id="plusBtn" class="plus-pill" data-i18n="header.plus">PLUS</button>
       </div>
     </div>
@@ -130,6 +133,16 @@
         <p data-i18n="scam.desc">의심스러운 문자나 링크를 붙여넣으면 이 기기에서 즉시 위험 신호를 분석해요.</p>
       </div>
       <div class="card input-card">
+        <div class="ocr-bar">
+          <button type="button" class="btn ocr-btn" id="scamOcrBtn" data-i18n-aria="ocr.aria"><span aria-hidden="true">📷</span><span data-i18n="ocr.btn">사진·캡처 올리기</span></button>
+          <input type="file" id="scamOcrFile" class="ocr-file" accept="image/*" tabindex="-1" aria-hidden="true" />
+          <span class="ocr-note" data-i18n="ocr.note">사진은 글자 인식용으로만 무료 AI에 전송돼요.</span>
+        </div>
+        <div class="ocr-panel" id="scamOcrPanel" hidden>
+          <img class="ocr-thumb" id="scamOcrThumb" alt="" data-i18n-alt="ocr.thumb_alt" />
+          <div class="ocr-body"><div class="ocr-status" id="scamOcrStatus" role="status" aria-live="polite"></div></div>
+          <button type="button" class="mini-btn sq ocr-remove" id="scamOcrRemove" data-i18n-aria="ocr.remove" data-i18n-title="ocr.remove" aria-label="사진 빼기">✕</button>
+        </div>
         <label class="sr-only" for="scamInput" data-i18n="scam.title">스미싱 판별 입력</label>
         <textarea id="scamInput" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" data-i18n-placeholder="scam.placeholder" placeholder="문자 내용이나 링크를 붙여넣으세요."></textarea>
         <div class="input-foot">
@@ -152,6 +165,16 @@
         <p data-i18n="terms.desc">알바 근로계약서, 구독 약관, 중고거래·임대 안내문을 붙여넣으면 불리한 조항을 찾아 쉬운 말로 정리해요.</p>
       </div>
       <div class="card input-card">
+        <div class="ocr-bar">
+          <button type="button" class="btn ocr-btn" id="termsOcrBtn" data-i18n-aria="ocr.aria"><span aria-hidden="true">📷</span><span data-i18n="ocr.btn">사진·캡처 올리기</span></button>
+          <input type="file" id="termsOcrFile" class="ocr-file" accept="image/*" tabindex="-1" aria-hidden="true" />
+          <span class="ocr-note" data-i18n="ocr.note">사진은 글자 인식용으로만 무료 AI에 전송돼요.</span>
+        </div>
+        <div class="ocr-panel" id="termsOcrPanel" hidden>
+          <img class="ocr-thumb" id="termsOcrThumb" alt="" data-i18n-alt="ocr.thumb_alt" />
+          <div class="ocr-body"><div class="ocr-status" id="termsOcrStatus" role="status" aria-live="polite"></div></div>
+          <button type="button" class="mini-btn sq ocr-remove" id="termsOcrRemove" data-i18n-aria="ocr.remove" data-i18n-title="ocr.remove" aria-label="사진 빼기">✕</button>
+        </div>
         <label class="sr-only" for="termsInput" data-i18n="terms.title">약관 입력</label>
         <textarea id="termsInput" rows="7" spellcheck="false" autocomplete="off" data-i18n-placeholder="terms.placeholder" placeholder="약관이나 계약서 내용을 붙여넣으세요."></textarea>
         <div class="input-foot">
@@ -264,6 +287,82 @@
   </ul>
   <p class="plus-note" data-i18n="plus.note">PLUS는 아직 판매하지 않아요. 지금은 모든 기능을 무료로 쓸 수 있어요.</p>
 </dialog>
+
+<dialog id="authDialog" class="auth-dialog" aria-labelledby="authTitle">
+  <div class="auth-head">
+    <div>
+      <h2 id="authTitle">SafeKit 로그인</h2>
+      <p class="auth-sub" data-i18n="auth.sub">설정과 최근 판독 기록을 기기 간에 동기화해요.</p>
+    </div>
+    <button type="button" id="authClose" class="icon-btn" data-i18n-aria="auth.close" aria-label="닫기">✕</button>
+  </div>
+
+  <div id="authSignedOut">
+    <div class="auth-tabs" role="tablist">
+      <button type="button" class="auth-tab is-active" id="authTabLogin" data-auth-tab="login" data-i18n="auth.tab_login">로그인</button>
+      <button type="button" class="auth-tab" id="authTabSignup" data-auth-tab="signup" data-i18n="auth.tab_signup">회원가입</button>
+    </div>
+    <form id="authForm" novalidate>
+      <label class="auth-field">
+        <span data-i18n="auth.email">이메일</span>
+        <input type="email" id="authEmail" autocomplete="email" inputmode="email" spellcheck="false" autocapitalize="off" data-i18n-placeholder="auth.email_ph" placeholder="you@example.com" />
+      </label>
+      <label class="auth-field">
+        <span data-i18n="auth.password">비밀번호</span>
+        <input type="password" id="authPassword" autocomplete="current-password" data-i18n-placeholder="auth.password_ph" placeholder="6자 이상" />
+      </label>
+      <label class="auth-field" id="authConfirmWrap" hidden>
+        <span data-i18n="auth.password2">비밀번호 확인</span>
+        <input type="password" id="authPassword2" autocomplete="new-password" data-i18n-placeholder="auth.password2_ph" placeholder="한 번 더 입력" />
+      </label>
+      <p class="auth-error" id="authError" role="alert" hidden></p>
+      <button type="submit" class="btn primary auth-submit" id="authSubmit">로그인</button>
+    </form>
+    <div class="auth-or"><span data-i18n="auth.or">또는</span></div>
+    <a class="btn google-btn" id="googleBtn" href="/api/auth/google/start">
+      <svg viewBox="0 0 48 48" width="17" height="17" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.7 2.4 30.2 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.5 2.9-2.2 5.4-4.7 7.1l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.5z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.5-.8-3-.8-4.6s.3-3.1.8-4.6l-7.9-6.2C1 16.4 0 20.1 0 24s1 7.6 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.2 0 11.5-2 15.3-5.5l-7.6-5.9c-2.1 1.4-4.7 2.2-7.7 2.2-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.2C6.5 42.6 14.6 48 24 48z"/></svg>
+      <span data-i18n="auth.google">Google로 계속하기</span>
+    </a>
+    <p class="auth-note" data-i18n="auth.note">비밀번호는 PBKDF2-SHA256 해시로만 저장되고, 판독 기록은 텍스트 요약 메타만 서버에 보관해요. 올린 사진 원본은 저장하지 않아요.</p>
+  </div>
+
+  <div id="authSignedIn" hidden>
+    <div class="account-box">
+      <div class="account-id">
+        <span class="avatar lg" id="accountAvatar" aria-hidden="true"></span>
+        <div class="account-text">
+          <strong id="accountEmail"></strong>
+          <span class="account-provider" id="accountProvider"></span>
+        </div>
+      </div>
+      <p class="account-sync" id="accountSync"></p>
+    </div>
+    <div class="account-section">
+      <h3 data-i18n="auth.history">최근 판독 기록</h3>
+      <div id="historyList" class="history-list"></div>
+    </div>
+    <div class="account-section">
+      <h3 data-i18n="auth.notify">이메일 알림</h3>
+      <label class="notify-row"><input type="checkbox" id="notifyToggle" /><span data-i18n="auth.notify_toggle">새 소식·보안 팁을 이메일로 받기</span></label>
+      <input type="email" id="notifyEmail" class="auth-input" spellcheck="false" autocapitalize="off" data-i18n-placeholder="auth.notify_email_ph" placeholder="알림 받을 이메일" />
+      <p class="auth-note" data-i18n="auth.notify_note">로그인 계정과 이메일 구독을 연결해 두면 기기를 바꿔도 그대로 이어져요.</p>
+    </div>
+    <button type="button" class="btn ghost account-logout" id="authLogoutBtn" data-i18n="auth.logout">로그아웃</button>
+  </div>
+</dialog>
+
+<div class="pwa-bar" id="pwaBar" role="region" aria-label="앱 설치" data-mode="install" hidden>
+  <div class="pwa-bar-in">
+    <span class="pwa-ico" aria-hidden="true">📲</span>
+    <div class="pwa-text">
+      <strong data-i18n="pwa.title">SafeKit을 앱으로 설치</strong>
+      <span class="pwa-desc" data-i18n="pwa.desc">홈 화면에서 한 번에 열고 오프라인에서도 써요.</span>
+      <span class="pwa-ios" data-i18n="pwa.ios">iPhone: 공유(↑) → 홈 화면에 추가</span>
+    </div>
+    <button type="button" class="btn primary pwa-install" id="pwaInstallBtn"><span aria-hidden="true">📲</span><span data-i18n="pwa.install">앱으로 설치</span></button>
+    <button type="button" class="icon-btn pwa-close" id="pwaCloseBtn" data-i18n-aria="pwa.close" aria-label="설치 안내 닫기">✕</button>
+  </div>
+</div>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>

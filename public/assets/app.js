@@ -17,13 +17,21 @@
     lang: "ko",
     theme: "light",
     tab: "scam",
-    scam: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null },
-    terms: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null },
+    plusPreview: false,
+    notify: { enabled: false, email: "" },
+    pwa: { deferred: null },
+    scam: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null, ocr: { state: "idle", thumb: "", msgKey: "", msgMap: null, req: 0 } },
+    terms: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null, ocr: { state: "idle", thumb: "", msgKey: "", msgMap: null, req: 0 } },
+    auth: { token: null, user: null, syncState: "off", syncTimer: null, history: [], authTab: "login" },
     files: {
       mode: "compress", items: [], quality: 0.8, maxDim: 1920, seq: 0,
       procSeq: 0, zipping: false, pdfBusy: false, pdfResult: null, pdfError: null
     }
   };
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
   function t(key) {
     var d = I18N[state.lang] || I18N.ko;
@@ -89,19 +97,27 @@
     $$("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
     $$("[data-i18n-placeholder]").forEach(function (el) { el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder"))); });
     $$("[data-i18n-aria]").forEach(function (el) { el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria"))); });
+    $$("[data-i18n-title]").forEach(function (el) { el.setAttribute("title", t(el.getAttribute("data-i18n-title"))); });
+    $$("[data-i18n-alt]").forEach(function (el) { el.setAttribute("alt", t(el.getAttribute("data-i18n-alt"))); });
     $$(".lang-switch button").forEach(function (b) { b.classList.toggle("is-active", b.getAttribute("data-lang") === state.lang); });
 
     renderChips();
     renderSponsor();
     renderScam();
     renderTerms();
+    renderOcr("scam");
+    renderOcr("terms");
     renderFiles();
+    renderAuthHeader();
+    updateAuthDialogView();
+    renderHistory();
   }
 
   function setTheme(th) {
     state.theme = th === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", state.theme);
     try { localStorage.setItem("safekit_theme", state.theme); } catch (e) {}
+    if (state.auth.user) scheduleSync();
   }
 
   /* ---------------------------------------------------------- tabs */
@@ -134,7 +150,7 @@
         b.type = "button"; b.className = "chip"; b.textContent = t(s.key);
         b.addEventListener("click", function () {
           $("#scamInput").value = s.text;
-          runScam();
+          runScam(true);
         });
         scamBox.appendChild(b);
       });
@@ -147,7 +163,7 @@
         b.type = "button"; b.className = "chip"; b.textContent = t(s.key);
         b.addEventListener("click", function () {
           $("#termsInput").value = s.text;
-          runTerms();
+          runTerms(true);
         });
         termsBox.appendChild(b);
       });
@@ -244,11 +260,12 @@
     if (shBtn) shBtn.addEventListener("click", shareScam);
   }
 
-  function runScam() {
+  function runScam(record) {
     var text = $("#scamInput").value;
     state.scam.result = A.analyzeScam(text);
     state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
     renderScam();
+    if (record) recordHistory("scam", state.scam.result, text);
   }
 
   function shareScam() {
@@ -327,11 +344,12 @@
     if (aiBtn) aiBtn.addEventListener("click", function () { requestAi("terms"); });
   }
 
-  function runTerms() {
+  function runTerms(record) {
     var text = $("#termsInput").value;
     state.terms.result = A.analyzeTerms(text);
     state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
     renderTerms();
+    if (record) recordHistory("terms", state.terms.result, text);
   }
 
   /* ---------------------------------------------------------- AI proxy call */
@@ -642,6 +660,594 @@
     list.innerHTML = html;
   }
 
+  /* ---------------------------------------------------------- OCR (photo / screenshot) */
+  var OCR_MAX_W = 1280;
+  var OCR_QUALITY = 0.82;
+
+  function readImageForOcr(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//i.test(file.type || "")) { reject(new Error("not_image")); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          if (!w || !h) throw new Error("decode");
+          var scale = Math.min(1, OCR_MAX_W / w);
+          var tw = Math.max(1, Math.round(w * scale));
+          var th = Math.max(1, Math.round(h * scale));
+          var canvas = document.createElement("canvas");
+          canvas.width = tw; canvas.height = th;
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, tw, th);
+          ctx.drawImage(img, 0, 0, tw, th);
+          var dataUrl = canvas.toDataURL("image/jpeg", OCR_QUALITY);
+          try { URL.revokeObjectURL(url); } catch (e) {}
+          resolve({ dataUrl: dataUrl, width: tw, height: th, resized: scale < 1 });
+        } catch (e) {
+          try { URL.revokeObjectURL(url); } catch (e2) {}
+          reject(new Error("decode"));
+        }
+      };
+      img.onerror = function () {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        reject(new Error("decode"));
+      };
+      img.src = url;
+    });
+  }
+
+  function cleanOcrText(raw) {
+    return String(raw || "")
+      .replace(/\r/g, "")
+      .replace(/^\s*```[a-zA-Z0-9_-]*\s*\n?/, "")
+      .replace(/\n?\s*```\s*$/, "")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, 4000);
+  }
+
+  function renderOcr(kind) {
+    var st = state[kind];
+    if (!st) return;
+    var o = st.ocr;
+    var panel = $("#" + kind + "OcrPanel");
+    if (!panel) return;
+    var btn = $("#" + kind + "OcrBtn");
+    if (btn) btn.disabled = o.state === "reading";
+    if (!o || o.state === "idle") {
+      panel.hidden = true;
+      panel.setAttribute("data-state", "idle");
+      return;
+    }
+    panel.hidden = false;
+    panel.setAttribute("data-state", o.state);
+    var thumb = $("#" + kind + "OcrThumb");
+    if (thumb) {
+      if (o.thumb) { thumb.src = o.thumb; thumb.hidden = false; }
+      else { thumb.hidden = true; thumb.removeAttribute("src"); }
+    }
+    var status = $("#" + kind + "OcrStatus");
+    if (status) {
+      if (o.state === "reading") {
+        status.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>' + esc(t("ocr.reading")) + "</span>";
+      } else {
+        var txt = t(o.msgKey || "ocr.error");
+        if (o.msgMap) txt = fmt(txt, o.msgMap);
+        status.textContent = txt;
+      }
+    }
+  }
+
+  function resetOcr(kind) {
+    var o = state[kind].ocr;
+    o.req++;
+    o.state = "idle"; o.thumb = ""; o.msgKey = ""; o.msgMap = null;
+    renderOcr(kind);
+  }
+
+  function handleOcrFile(kind, file) {
+    if (!file) return;
+    var st = state[kind];
+    var o = st.ocr;
+    if (o.state === "reading") return;
+    var reqId = ++o.req;
+    clearTimeout(st.timer);
+    o.state = "reading"; o.thumb = ""; o.msgKey = "ocr.reading"; o.msgMap = null;
+    renderOcr(kind);
+    readImageForOcr(file).then(function (img) {
+      if (o.req !== reqId) return;
+      o.thumb = img.dataUrl;
+      renderOcr(kind);
+      return fetch("/api/ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: img.dataUrl, lang: state.lang })
+      }).then(function (r) {
+        return r.json().catch(function () { return { ok: false, error: "bad_response" }; }).then(function (d) {
+          if (d && typeof d === "object") d._status = r.status;
+          return d;
+        });
+      }).then(function (data) {
+        if (o.req !== reqId) return;
+        if (data && data.ok && typeof data.text === "string" && data.text.trim()) {
+          var text = cleanOcrText(data.text);
+          if (!text) { o.state = "error"; o.msgKey = "ocr.empty"; o.msgMap = null; renderOcr(kind); return; }
+          var input = kind === "scam" ? $("#scamInput") : $("#termsInput");
+          input.value = text;
+          o.state = "done"; o.msgKey = "ocr.done"; o.msgMap = { n: text.length };
+          if (kind === "scam") { state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++; runScam(true); }
+          else { state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++; runTerms(true); }
+          renderOcr(kind);
+        } else if (data && data.error === "no_text") {
+          o.state = "error"; o.msgKey = "ocr.empty"; o.msgMap = null; renderOcr(kind);
+        } else if (data && (data.error === "upstream_limited" || data.error === "rate_limited" || data._status === 429)) {
+          o.state = "error"; o.msgKey = "ocr.rate"; o.msgMap = null; renderOcr(kind);
+        } else {
+          o.state = "error"; o.msgKey = "ocr.error"; o.msgMap = null; renderOcr(kind);
+        }
+      });
+    }).catch(function (e) {
+      if (o.req !== reqId) return;
+      o.state = "error"; o.thumb = "";
+      o.msgKey = (e && e.message === "not_image") ? "ocr.not_image" : "ocr.decode";
+      o.msgMap = null;
+      renderOcr(kind);
+    });
+  }
+
+  /* ---------------------------------------------------------- history + cloud sync */
+  function fmtTime(ts) {
+    try {
+      var d = new Date(ts);
+      var loc = state.lang === "ja" ? "ja-JP" : (state.lang === "en" ? "en-US" : "ko-KR");
+      return d.toLocaleDateString(loc, { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
+    } catch (e) { return ""; }
+  }
+
+  function persistHistory() {
+    lsSet("safekit_history", JSON.stringify(state.auth.history.slice(0, 20)));
+  }
+
+  function recordHistory(kind, res, rawText) {
+    if (!res) return;
+    var text = String(rawText || "").replace(/\s+/g, " ").trim();
+    if (!text) return;
+    var snippet = text.slice(0, 110);
+    var entry = {
+      id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+      type: kind,
+      ts: Date.now(),
+      snippet: snippet
+    };
+    if (kind === "scam") { entry.score = res.score; entry.level = res.level; }
+    else { entry.count = res.findings ? res.findings.length : 0; }
+    var hist = state.auth.history.slice();
+    var now = Date.now();
+    if (hist.length && hist[0].type === kind && hist[0].snippet === snippet && now - hist[0].ts < 60000) hist[0] = entry;
+    else hist.unshift(entry);
+    state.auth.history = hist.slice(0, 20);
+    persistHistory();
+    renderHistory();
+    if (state.auth.user) scheduleSync();
+  }
+
+  function renderHistory() {
+    var box = $("#historyList");
+    if (!box) return;
+    var list = state.auth.history || [];
+    if (!list.length) {
+      box.innerHTML = '<p class="history-empty">' + esc(t("auth.history_empty")) + "</p>";
+      return;
+    }
+    var html = "";
+    list.slice(0, 20).forEach(function (h) {
+      var isTerms = h.type === "terms";
+      var badge = "";
+      if (!isTerms && h.level) {
+        badge = '<span class="history-badge ' + esc(h.level) + '">' + esc(t("scam.level." + h.level)) + (h.score != null ? " " + esc(h.score) : "") + "</span>";
+      } else if (isTerms) {
+        badge = '<span class="history-badge caution">' + esc((h.count != null ? h.count : 0) + t("terms.count_unit")) + "</span>";
+      }
+      html += '<div class="history-item" data-id="' + esc(h.id) + '">' +
+        '<span class="history-type' + (isTerms ? " terms" : "") + '">' + esc(t(isTerms ? "auth.history_terms" : "auth.history_scam")) + "</span>" +
+        '<div class="history-main"><div class="history-snip">' + esc(h.snippet) + "</div>" +
+        '<div class="history-meta">' + esc(fmtTime(h.ts)) + "</div></div>" + badge + "</div>";
+    });
+    box.innerHTML = html;
+  }
+
+  function cloudStatePayload() {
+    return {
+      lang: state.lang,
+      theme: state.theme,
+      plusPreview: !!state.plusPreview,
+      notify: { enabled: !!state.notify.enabled, email: state.notify.email || "" }
+    };
+  }
+
+  function setSyncLabel() {
+    var el = $("#accountSync");
+    if (!el) return;
+    if (!state.auth.user) { el.textContent = ""; return; }
+    if (state.auth.syncState === "saving") el.textContent = t("auth.sync_saving");
+    else if (state.auth.syncState === "error") el.textContent = t("auth.sync_off");
+    else el.textContent = t("auth.sync_ok");
+  }
+
+  function scheduleSync() {
+    if (!state.auth.token || !state.auth.user) return;
+    state.auth.syncState = "saving";
+    setSyncLabel();
+    clearTimeout(state.auth.syncTimer);
+    state.auth.syncTimer = setTimeout(syncNow, 650);
+  }
+
+  function syncNow() {
+    var token = state.auth.token;
+    if (!token) return;
+    fetch("/api/user/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify({ state: cloudStatePayload(), history: state.auth.history.slice(0, 20) })
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false }; }).then(function (d) { if (d && typeof d === "object") d._status = r.status; return d; });
+    }).then(function (data) {
+      if (state.auth.token !== token) return;
+      if (data && data.ok) {
+        if (Array.isArray(data.history)) {
+          state.auth.history = data.history;
+          persistHistory();
+          renderHistory();
+        }
+        state.auth.syncState = "ok";
+        setSyncLabel();
+      } else if (data && data._status === 401) {
+        clearAuthLocal();
+      } else {
+        state.auth.syncState = "error";
+        setSyncLabel();
+      }
+    }).catch(function () {
+      if (state.auth.token === token) { state.auth.syncState = "error"; setSyncLabel(); }
+    });
+  }
+
+  function mergeHistory(localList, cloudList) {
+    var byId = {};
+    var out = [];
+    (cloudList || []).concat(localList || []).forEach(function (x) {
+      if (!x || !x.id || !x.snippet) return;
+      if (byId[x.id]) return;
+      byId[x.id] = 1;
+      out.push(x);
+    });
+    out.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    return out.slice(0, 20);
+  }
+
+  /* ---------------------------------------------------------- auth UI */
+  function persistPrefs() {
+    lsSet("safekit_lang", state.lang);
+    lsSet("safekit_theme", state.theme);
+    lsSet("safekit_plus_preview", state.plusPreview ? "1" : "0");
+    lsSet("safekit_notify", JSON.stringify(state.notify));
+  }
+
+  function avatarHtml(user, large) {
+    var initial = String((user && (user.name || user.email)) || "?").trim().charAt(0).toUpperCase() || "?";
+    if (user && user.picture) return '<img src="' + esc(user.picture) + '" alt="" referrerpolicy="no-referrer">';
+    return esc(initial);
+  }
+
+  function bindAvatarFallback(scope, user) {
+    if (!scope || !user || !user.picture) return;
+    var img = scope.querySelector("img");
+    if (!img) return;
+    img.addEventListener("error", function () {
+      var parent = img.parentNode;
+      if (parent) parent.textContent = String((user.name || user.email) || "?").trim().charAt(0).toUpperCase() || "?";
+    });
+  }
+
+  function renderAuthHeader() {
+    var area = $("#authArea");
+    if (!area) return;
+    var u = state.auth.user;
+    document.documentElement.classList.toggle("is-authed", !!u);
+    if (!u) {
+      area.innerHTML = '<button type="button" class="auth-pill" id="authBtn">' + esc(t("auth.login")) + "</button>";
+      var b = $("#authBtn");
+      if (b) b.addEventListener("click", function () { openAuthDialog("login"); });
+      return;
+    }
+    area.innerHTML = '<button type="button" class="account-chip" id="accountChip" aria-label="' + esc(t("auth.account_aria")) + '">' +
+      '<span class="avatar" aria-hidden="true">' + avatarHtml(u, false) + "</span>" +
+      '<span class="auth-email">' + esc(u.email) + "</span>" +
+      "</button>" +
+      '<button type="button" class="auth-out" id="authLogoutBtnTop">' + esc(t("auth.logout")) + "</button>";
+    bindAvatarFallback(area, u);
+    var chip = $("#accountChip");
+    if (chip) chip.addEventListener("click", openAccountDialog);
+    var out = $("#authLogoutBtnTop");
+    if (out) out.addEventListener("click", doLogout);
+  }
+
+  function updateNotifyUI() {
+    var tg = $("#notifyToggle"), em = $("#notifyEmail");
+    if (tg) tg.checked = !!state.notify.enabled;
+    if (em) {
+      if (document.activeElement !== em) em.value = state.notify.email || (state.auth.user ? state.auth.user.email : "");
+    }
+  }
+
+  function updateAuthDialogView() {
+    var signedIn = !!state.auth.user;
+    var so = $("#authSignedOut"), si = $("#authSignedIn");
+    if (so) so.hidden = signedIn;
+    if (si) si.hidden = !signedIn;
+    var title = $("#authTitle");
+    if (title) title.textContent = t(signedIn ? "auth.account_title" : "auth.title");
+    if (signedIn) {
+      var u = state.auth.user;
+      var em = $("#accountEmail"); if (em) em.textContent = u.email;
+      var pr = $("#accountProvider"); if (pr) pr.textContent = t(u.provider === "google" ? "auth.provider_google" : "auth.provider_password");
+      var av = $("#accountAvatar");
+      if (av) { av.innerHTML = avatarHtml(u, true); bindAvatarFallback(av, u); }
+      setSyncLabel();
+      updateNotifyUI();
+      renderHistory();
+    }
+    $$(".auth-tab").forEach(function (b) {
+      b.classList.toggle("is-active", b.getAttribute("data-auth-tab") === state.auth.authTab);
+    });
+    var cw = $("#authConfirmWrap");
+    if (cw) cw.hidden = state.auth.authTab !== "signup";
+    var submit = $("#authSubmit");
+    if (submit) submit.textContent = t(state.auth.authTab === "signup" ? "auth.tab_signup" : "auth.tab_login");
+    var pw = $("#authPassword");
+    if (pw) pw.setAttribute("autocomplete", state.auth.authTab === "signup" ? "new-password" : "current-password");
+  }
+
+  function openAuthDialog(tab) {
+    if (tab) state.auth.authTab = tab;
+    var err = $("#authError"); if (err) { err.hidden = true; err.textContent = ""; }
+    updateAuthDialogView();
+    var g = $("#googleBtn");
+    if (g) g.setAttribute("href", "/api/auth/google/start?origin=" + encodeURIComponent(location.origin) + "&path=" + encodeURIComponent(location.pathname + location.search));
+    var dlg = $("#authDialog");
+    if (dlg) {
+      if (dlg.showModal) { if (!dlg.open) dlg.showModal(); }
+      else dlg.setAttribute("open", "");
+    }
+  }
+
+  function openAccountDialog() { openAuthDialog(state.auth.authTab || "login"); }
+
+  function closeAuthDialog() {
+    var dlg = $("#authDialog");
+    if (!dlg) return;
+    if (dlg.close) dlg.close(); else dlg.removeAttribute("open");
+  }
+
+  function showAuthError(key) {
+    var err = $("#authError");
+    if (!err) return;
+    err.textContent = t(key || "auth.err_generic");
+    err.hidden = false;
+  }
+
+  function authErrKey(code) {
+    var map = {
+      invalid_email: "auth.err_invalid_email",
+      password_too_short: "auth.err_password_too_short",
+      password_mismatch: "auth.err_password_mismatch",
+      email_taken: "auth.err_email_taken",
+      use_google: "auth.err_use_google",
+      invalid_credentials: "auth.err_invalid_credentials",
+      rate_limited: "auth.err_rate_limited",
+      auth_not_configured: "auth.err_not_configured",
+      kv_not_bound: "auth.err_not_configured"
+    };
+    return map[code] || "auth.err_generic";
+  }
+
+  function setAuthBusy(busy) {
+    var btn = $("#authSubmit");
+    if (!btn) return;
+    btn.disabled = !!busy;
+    btn.textContent = busy ? t("auth.working") : t(state.auth.authTab === "signup" ? "auth.tab_signup" : "auth.tab_login");
+  }
+
+  function applyUserData(user, cloud, history) {
+    state.auth.user = user || null;
+    if (cloud && typeof cloud === "object") {
+      if (["ko", "en", "ja"].indexOf(cloud.lang) !== -1) state.lang = cloud.lang;
+      if (cloud.theme === "light" || cloud.theme === "dark") state.theme = cloud.theme;
+      if (typeof cloud.plusPreview === "boolean") state.plusPreview = cloud.plusPreview;
+      if (cloud.notify && typeof cloud.notify === "object") {
+        state.notify.enabled = !!cloud.notify.enabled;
+        state.notify.email = cloud.notify.email || "";
+      }
+    }
+    if (Array.isArray(history)) state.auth.history = mergeHistory(state.auth.history, history);
+    persistHistory();
+    persistPrefs();
+    document.documentElement.setAttribute("data-theme", state.theme);
+    state.auth.syncState = "ok";
+    applyI18n();
+    renderAuthHeader();
+    updateAuthDialogView();
+    renderHistory();
+  }
+
+  function clearAuthLocal() {
+    state.auth.token = null;
+    state.auth.user = null;
+    state.auth.syncState = "off";
+    clearTimeout(state.auth.syncTimer);
+    lsDel("safekit_token");
+    renderAuthHeader();
+    updateAuthDialogView();
+    renderHistory();
+  }
+
+  function submitAuth() {
+    var tab = state.auth.authTab === "signup" ? "signup" : "login";
+    var email = String($("#authEmail").value || "").trim().toLowerCase();
+    var pw = String($("#authPassword").value || "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { showAuthError("auth.err_invalid_email"); return; }
+    if (pw.length < 6) { showAuthError("auth.err_password_too_short"); return; }
+    if (tab === "signup" && pw !== String($("#authPassword2").value || "")) { showAuthError("auth.err_password_mismatch"); return; }
+    showAuthError("");
+    var err = $("#authError"); if (err) err.hidden = true;
+    setAuthBusy(true);
+    fetch("/api/auth/" + tab, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email, password: pw })
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "bad_response" }; }).then(function (d) { if (d && typeof d === "object") d._status = r.status; return d; });
+    }).then(function (data) {
+      setAuthBusy(false);
+      if (data && data.ok && data.token) {
+        state.auth.token = data.token;
+        lsSet("safekit_token", data.token);
+        $("#authPassword").value = "";
+        $("#authPassword2").value = "";
+        applyUserData(data.user, data.state, data.history);
+        var merged = state.auth.history;
+        state.auth.syncState = "saving"; setSyncLabel();
+        clearTimeout(state.auth.syncTimer);
+        state.auth.syncTimer = setTimeout(function () {
+          fetch("/api/user/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.auth.token },
+            body: JSON.stringify({ state: cloudStatePayload(), history: merged.slice(0, 20) })
+          }).then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+            .then(function (d) {
+              if (d && d.ok) {
+                if (Array.isArray(d.history)) { state.auth.history = d.history; persistHistory(); renderHistory(); }
+                state.auth.syncState = "ok";
+              } else state.auth.syncState = "error";
+              setSyncLabel();
+            }).catch(function () { state.auth.syncState = "error"; setSyncLabel(); });
+        }, 300);
+        updateAuthDialogView();
+        toast(t(tab === "signup" ? "auth.welcome" : "auth.welcome_back"));
+      } else {
+        showAuthError(authErrKey(data && data.error));
+      }
+    }).catch(function () {
+      setAuthBusy(false);
+      showAuthError("auth.err_generic");
+    });
+  }
+
+  function doLogout() {
+    var token = state.auth.token;
+    if (token) {
+      fetch("/api/auth/logout", { method: "POST", headers: { "Authorization": "Bearer " + token } }).catch(function () {});
+    }
+    clearAuthLocal();
+    closeAuthDialog();
+    toast(t("auth.logged_out"));
+  }
+
+  function consumeAuthHash() {
+    var h = String(location.hash || "").replace(/^#/, "");
+    if (!h) return false;
+    var parts = h.split("&");
+    var token = null, errCode = null;
+    parts.forEach(function (p) {
+      if (p.indexOf("auth=") === 0) token = decodeURIComponent(p.slice(5));
+      else if (p.indexOf("auth_error=") === 0) errCode = decodeURIComponent(p.slice(11));
+    });
+    if (!token && !errCode) return false;
+    if (token) {
+      state.auth.token = token;
+      lsSet("safekit_token", token);
+    }
+    if (errCode) toast(t("auth.err_google"));
+    try { history.replaceState(null, "", location.pathname + location.search + "#" + state.tab); } catch (e) {}
+    return true;
+  }
+
+  function bootstrapAuth() {
+    if (!state.auth.token) return;
+    var token = state.auth.token;
+    fetch("/api/auth/me", { headers: { "Authorization": "Bearer " + token } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false }; }).then(function (d) { if (d && typeof d === "object") d._status = r.status; return d; }); })
+      .then(function (data) {
+        if (state.auth.token !== token) return;
+        if (data && data.ok && data.user) {
+          applyUserData(data.user, data.state, data.history);
+          scheduleSync();
+        } else if (data && data._status === 401) {
+          clearAuthLocal();
+        }
+      })
+      .catch(function () {});
+  }
+
+  /* ---------------------------------------------------------- PWA install banner */
+  function isStandalone() {
+    try {
+      return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+    } catch (e) { return false; }
+  }
+  function isIOS() {
+    var ua = navigator.userAgent || "";
+    if (/iPad|iPhone|iPod/.test(ua)) return true;
+    return /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  }
+  function pwaDismissed() { return lsGet("safekit_pwa_dismissed") === "1"; }
+  function showPwaBar(mode) {
+    var bar = $("#pwaBar");
+    if (!bar) return;
+    if (isStandalone() || pwaDismissed()) return;
+    bar.setAttribute("data-mode", mode);
+    bar.hidden = false;
+  }
+  function hidePwaBar() {
+    var bar = $("#pwaBar");
+    if (bar) bar.hidden = true;
+  }
+  function initPwa() {
+    window.addEventListener("beforeinstallprompt", function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      state.pwa.deferred = e;
+      showPwaBar("install");
+    });
+    window.addEventListener("appinstalled", function () {
+      state.pwa.deferred = null;
+      hidePwaBar();
+    });
+    var bar = $("#pwaBar");
+    if (!bar) return;
+    var close = $("#pwaCloseBtn");
+    if (close) close.addEventListener("click", function () {
+      lsSet("safekit_pwa_dismissed", "1");
+      hidePwaBar();
+    });
+    var install = $("#pwaInstallBtn");
+    if (install) install.addEventListener("click", function () {
+      var ev = state.pwa.deferred;
+      if (!ev || typeof ev.prompt !== "function") { hidePwaBar(); return; }
+      state.pwa.deferred = null;
+      try {
+        ev.prompt();
+        var ch = ev.userChoice;
+        if (ch && ch.then) ch.then(hidePwaBar, hidePwaBar);
+        else hidePwaBar();
+      } catch (e) { hidePwaBar(); }
+    });
+    if (isIOS() && !isStandalone() && !pwaDismissed()) showPwaBar("ios");
+  }
+
   /* ---------------------------------------------------------- events */
   function bindEvents() {
     // Tabs
@@ -671,13 +1277,20 @@
         state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
         if ($("#scamInput").value.trim()) state.scam.result = A.analyzeScam($("#scamInput").value);
         if ($("#termsInput").value.trim()) state.terms.result = A.analyzeTerms($("#termsInput").value);
+        persistPrefs();
         applyI18n();
+        if (state.auth.user) scheduleSync();
       });
     });
 
     // PLUS dialog
     var dlg = $("#plusDialog");
     $("#plusBtn").addEventListener("click", function () {
+      if (!state.plusPreview) {
+        state.plusPreview = true;
+        persistPrefs();
+        if (state.auth.user) scheduleSync();
+      }
       if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute("open", "");
     });
     $("#plusClose").addEventListener("click", function () { if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); });
@@ -687,17 +1300,18 @@
     var scamInput = $("#scamInput");
     scamInput.addEventListener("input", function () {
       clearTimeout(state.scam.timer);
-      state.scam.timer = setTimeout(runScam, 180);
+      state.scam.timer = setTimeout(function () { runScam(false); }, 180);
     });
     $("#scamCheck").addEventListener("click", function () {
       clearTimeout(state.scam.timer);
       if (!scamInput.value.trim()) { scamInput.focus(); return; }
       state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
-      runScam();
+      runScam(true);
     });
     $("#scamClear").addEventListener("click", function () {
       scamInput.value = "";
       state.scam.result = null; state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
+      resetOcr("scam");
       renderScam(); scamInput.focus();
     });
 
@@ -705,18 +1319,65 @@
     var termsInput = $("#termsInput");
     termsInput.addEventListener("input", function () {
       clearTimeout(state.terms.timer);
-      state.terms.timer = setTimeout(runTerms, 180);
+      state.terms.timer = setTimeout(function () { runTerms(false); }, 180);
     });
     $("#termsCheck").addEventListener("click", function () {
       clearTimeout(state.terms.timer);
       if (!termsInput.value.trim()) { termsInput.focus(); return; }
       state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
-      runTerms();
+      runTerms(true);
     });
     $("#termsClear").addEventListener("click", function () {
       termsInput.value = "";
       state.terms.result = null; state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
+      resetOcr("terms");
       renderTerms(); termsInput.focus();
+    });
+
+    // OCR upload buttons (scam / terms)
+    [["scam"], ["terms"]].forEach(function (pair) {
+      var kind = pair[0];
+      var btn = $("#" + kind + "OcrBtn");
+      var fileInput = $("#" + kind + "OcrFile");
+      var rm = $("#" + kind + "OcrRemove");
+      if (btn && fileInput) btn.addEventListener("click", function () { fileInput.click(); });
+      if (fileInput) fileInput.addEventListener("change", function () {
+        var f = fileInput.files && fileInput.files[0];
+        fileInput.value = "";
+        handleOcrFile(kind, f);
+      });
+      if (rm) rm.addEventListener("click", function () { resetOcr(kind); });
+    });
+
+    // Auth dialog
+    var authDlg = $("#authDialog");
+    var authClose = $("#authClose");
+    if (authClose) authClose.addEventListener("click", closeAuthDialog);
+    if (authDlg) authDlg.addEventListener("click", function (e) { if (e.target === authDlg) closeAuthDialog(); });
+    $$(".auth-tab").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.auth.authTab = b.getAttribute("data-auth-tab") === "signup" ? "signup" : "login";
+        var err = $("#authError"); if (err) { err.hidden = true; err.textContent = ""; }
+        updateAuthDialogView();
+      });
+    });
+    var authForm = $("#authForm");
+    if (authForm) authForm.addEventListener("submit", function (e) { e.preventDefault(); submitAuth(); });
+    var logoutBtn = $("#authLogoutBtn");
+    if (logoutBtn) logoutBtn.addEventListener("click", doLogout);
+    var notifyToggle = $("#notifyToggle");
+    if (notifyToggle) notifyToggle.addEventListener("change", function () {
+      state.notify.enabled = !!notifyToggle.checked;
+      if (state.notify.enabled && !state.notify.email && state.auth.user) state.notify.email = state.auth.user.email;
+      var em = $("#notifyEmail"); if (em && !em.value && state.notify.email) em.value = state.notify.email;
+      persistPrefs();
+      if (state.auth.user) scheduleSync();
+    });
+    var notifyEmail = $("#notifyEmail");
+    if (notifyEmail) notifyEmail.addEventListener("input", function () {
+      state.notify.email = String(notifyEmail.value || "").trim().toLowerCase();
+      persistPrefs();
+      if (state.auth.user) scheduleSync();
     });
 
     // File mode switch
@@ -804,6 +1465,26 @@
     } catch (e) { state.theme = "light"; state.lang = "ko"; }
     document.documentElement.setAttribute("data-theme", state.theme);
 
+    // Restore syncable local prefs
+    try {
+      state.plusPreview = lsGet("safekit_plus_preview") === "1";
+      var savedNotify = lsGet("safekit_notify");
+      if (savedNotify) {
+        var n = JSON.parse(savedNotify);
+        if (n && typeof n === "object") {
+          state.notify.enabled = !!n.enabled;
+          state.notify.email = typeof n.email === "string" ? n.email : "";
+        }
+      }
+      var savedHist = lsGet("safekit_history");
+      if (savedHist) {
+        var harr = JSON.parse(savedHist);
+        if (Array.isArray(harr)) state.auth.history = harr.slice(0, 20);
+      }
+      var savedToken = lsGet("safekit_token");
+      if (savedToken) state.auth.token = savedToken;
+    } catch (e) {}
+
     var hash = (location.hash || "").replace("#", "");
     state.tab = ["scam", "terms", "files"].indexOf(hash) !== -1 ? hash : "scam";
 
@@ -814,6 +1495,14 @@
     renderTerms();
     renderFiles();
     renderSponsor();
+    renderAuthHeader();
+    updateAuthDialogView();
+    renderHistory();
+    renderOcr("scam");
+    renderOcr("terms");
+    initPwa();
+    consumeAuthHash();
+    bootstrapAuth();
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {

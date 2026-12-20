@@ -1,7 +1,8 @@
 {
   "base": "https://yjun-safekit.pages.dev/",
-  "passed": 62,
-  "total": 62,
+  "passed": 90,
+  "total": 90,
+  "test_account": "safekit-verify-1797746898@example.com",
   "results": [
     {
       "name": "desktop title has SafeKit",
@@ -84,11 +85,6 @@
       "extra": ""
     },
     {
-      "name": "AI deep analysis (scam) returns text",
-      "ok": true,
-      "extra": "• 사기 가능성 매우 높음.\n• 택배사 사칭, 주소 불일치·24시간 내 긴급 반송 압박, 비정상 .top 도메인 조합이 위험.\n• 실제 택배사 공식 앱·사이트에서 직접 조회하고 링크는 누르지 마세요. 문자 내 링크 클릭·개인정보 입력 금지."
-    },
-    {
       "name": "terms tab shows empty state",
       "ok": true,
       "extra": ""
@@ -127,11 +123,6 @@
       "name": "second-hand notice: refund + liability flagged, no damages false positive",
       "ok": true,
       "extra": "['환불·청약철회 불가', '일방적 책임 면제']"
-    },
-    {
-      "name": "AI deep analysis (terms) returns text",
-      "ok": true,
-      "extra": "• 자동결제·자동갱신과 위약금이 과도할 수 있고, 환불·청약철회가 전면 배제될 수 있음\n• 개인정보 제3자 제공·마케팅 활용이 사전 동의 없이 이뤄진 것으로 간주될 수 있음\n• 회사 책임 전면 면제, 일방적 약관 변경·서비스 정지 가능성, 회사 소재지 법원 전속관할 조항 주의\n• 서명·동의 전 자동결제 해지·환불 기준과 개인정보 제공 거부 방법, 위약금 산"
     },
     {
       "name": "terms clear resets",
@@ -259,6 +250,106 @@
       "extra": "[]"
     },
     {
+      "name": "desktop PWA: beforeinstallprompt → 📲 앱으로 설치 banner",
+      "ok": true,
+      "extra": "(True, 'install', '📲앱으로 설치')"
+    },
+    {
+      "name": "desktop PWA: install button triggers prompt & hides banner",
+      "ok": true,
+      "extra": "(1, True)"
+    },
+    {
+      "name": "desktop PWA: close remembers dismissal in localStorage",
+      "ok": true,
+      "extra": "(True, True)"
+    },
+    {
+      "name": "OCR scam: smishing image → text auto-filled from /api/ocr",
+      "ok": true,
+      "extra": "[CJ대한통운]\n\n고객님, 주소지 불일치로 배송이 보류되었습니다.\n\n확인 후 재배송을 신청해 주세요.\n\nhttp://cjlogis-top.xyz/parcel?id=8821\n\n※ 24시간 내 미확인 시 반송됩니다."
+    },
+    {
+      "name": "OCR scam: auto-runs local engine → danger gauge",
+      "ok": true,
+      "extra": "('result-card lvl-danger', 100)"
+    },
+    {
+      "name": "OCR scam: preview thumbnail + done status shown",
+      "ok": true,
+      "extra": "(True, 'done', True)"
+    },
+    {
+      "name": "OCR upload: resized via canvas to JPEG 1280px before sending",
+      "ok": true,
+      "extra": "(1280, 1)"
+    },
+    {
+      "name": "OCR scam: no horizontal overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "OCR limit: 429/limit → friendly inline hint",
+      "ok": true,
+      "extra": "무료 AI 인식 한도에 걸렸어요. 텍스트만 복사해 붙여넣으면 0.01초 만에 바로 판별할 수 있어요."
+    },
+    {
+      "name": "OCR terms: contract image → text auto-filled + toxic findings",
+      "ok": true,
+      "extra": "('유료 구독 서비스 약관\\n\\n제2조 (자동결제) 이용료는 매월 자동으로 결제되며, 해지하지 않는 한 매월 자동 갱신된다.\\n\\n제3조 (환불) 이용자는 결제 후 어떠한 경우에도 환불받을 수 없다.\\n\\n제4조 (위약금) 약정 기간 내 중도 해지 시 총 이용료의 ', 5, 3)"
+    },
+    {
+      "name": "OCR terms: panel done + no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "auth: header 로그인 button opens dialog",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "auth signup: header shows email + avatar + logout",
+      "ok": true,
+      "extra": "safekit-verify-1797746898@example.com"
+    },
+    {
+      "name": "auth signup: account view + cloud sync label",
+      "ok": true,
+      "extra": "☁️ 클라우드 동기화됨"
+    },
+    {
+      "name": "sync: recent history saved (≤20, text-summary metadata only)",
+      "ok": true,
+      "extra": "[('terms', '제1조 (목적) 본 약관은 회사가 제공하는 '), ('scam', '[CJ대한통운] 고객님, 주소 불일치로 택배'), ('terms', '유료 구독 서비스 약관 제2조 (자동결제) ')]"
+    },
+    {
+      "name": "auth: session persists after reload + cloud theme/lang restored",
+      "ok": true,
+      "extra": "{'theme': 'dark', 'lang': 'en', 'email': 'safekit-verify-1797746898@example.com'}"
+    },
+    {
+      "name": "sync: history list restored after reload in account dialog",
+      "ok": true,
+      "extra": "4"
+    },
+    {
+      "name": "auth: logout returns header to 로그인 and clears token",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "desktop extras: zero console/page errors",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "desktop extras: zero failed/4xx responses",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
       "name": "mobile 390x844: no horizontal overflow at load",
       "ok": true,
       "extra": "0"
@@ -310,6 +401,56 @@
     },
     {
       "name": "mobile: zero failed/4xx responses",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "iPhone Safari: '공유(↑) → 홈 화면에 추가' 1-line banner",
+      "ok": true,
+      "extra": "(True, 'iPhone: 공유(↑) → 홈 화면에 추가')"
+    },
+    {
+      "name": "iPhone Safari: no overflow with PWA banner",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "iPhone Safari: PWA close remembered after reload",
+      "ok": true,
+      "extra": "(True, True)"
+    },
+    {
+      "name": "iPhone extras: zero console errors",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "PWA banner hidden when running standalone",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "mobile Chrome: 📲 앱으로 설치 banner + button",
+      "ok": true,
+      "extra": "(True, '📲앱으로 설치')"
+    },
+    {
+      "name": "mobile logged-in: avatar + logout in header, fits, no overflow",
+      "ok": true,
+      "extra": "(True, 0)"
+    },
+    {
+      "name": "mobile OCR: photo upload → auto-fill → danger gauge, no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "mobile extras: zero console errors",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "mobile extras: zero failed/4xx responses",
       "ok": true,
       "extra": "[]"
     }

@@ -1,5 +1,5 @@
 /* SafeKit service worker — offline app shell. Never caches /api/* (AI proxy). */
-const CACHE = "safekit-v1";
+const CACHE = "safekit-v2";
 const PRECACHE = [
   "/",
   "/index.html",
