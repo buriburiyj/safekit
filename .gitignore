@@ -1,0 +1,6 @@
+scripts/test-images/
+scripts/downloads/
+public/.wrangler/
+.wrangler/
+.DS_Store
+node_modules/

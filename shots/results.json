@@ -1,0 +1,307 @@
+{
+  "base": "http://127.0.0.1:44451/",
+  "passed": 60,
+  "total": 60,
+  "results": [
+    {
+      "name": "desktop title has SafeKit",
+      "ok": true,
+      "extra": "SafeKit — 스미싱·사기 판별, 약관 독소조항 체크, 로컬 이미지·PDF 도구"
+    },
+    {
+      "name": "desktop 3 tabs with exact labels",
+      "ok": true,
+      "extra": "['🛡️ 사기 판별', '📄 약관 체크', '🔒 로컬 파일 도구']"
+    },
+    {
+      "name": "desktop initial no horizontal overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "desktop empty state shown",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "sponsor native slot rendered from SPONSORS",
+      "ok": true,
+      "extra": "{'href': 'https://yjun-free-ai.pages.dev/', 'text': '스폰서운영자 추천free-ai — 무료 AI API 레이더매일 실측으로 확인한 무료 AI API와 모델 한도를 한 화면에서 비교해요.둘러보기 →'}"
+    },
+    {
+      "name": "PLUS preview dialog opens with 3 benefits",
+      "ok": true,
+      "extra": "(True, 3)"
+    },
+    {
+      "name": "dark mode toggle changes theme & background",
+      "ok": true,
+      "extra": "('dark', 'rgb(245, 245, 243)', 'rgb(15, 16, 18)')"
+    },
+    {
+      "name": "scam parcel example → danger, score>=50",
+      "ok": true,
+      "extra": "('result-card lvl-danger', 92)"
+    },
+    {
+      "name": "scam parcel example lists concrete reasons (>=3)",
+      "ok": true,
+      "extra": "5"
+    },
+    {
+      "name": "scam reasons mention brand impersonation & delivery",
+      "ok": true,
+      "extra": "92점위험스미싱이 의심돼요. 링크 클릭·앱 설치·송금을 멈추고 삭제하세요.탐지된 위험 신호5개의 신호유명 브랜드·기관 사칭 의심높음‘CJ대한통운’ 이름이 들어갔지만 공식 도메인이 아니에요. 택배·은행·기관을 사칭한 링크일 수 있어요.cjlogis.top택배·소포 사칭 문구높음택배사가 주소 불일치·미수령·보관을 이유로 링크를 보내는 경우가 많아요. 운송장 번"
+    },
+    {
+      "name": "scam example test buttons = 3",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "share for family/friends copies Kakao-ready text",
+      "ok": true,
+      "extra": "{'toast': '복사됨 — 카톡에 붙여넣으세요', 'clip': '⚠️ 스미싱 의심 문자 주의\\n위험도: 92/100 (위험)\\n위험 신호:\\n• 유명 브랜드·기관 사칭 의심\\n• 택배·소포 사칭 문구\\n• 비정상 최상위 도메인(.top)\\n• 시간 압박·긴급 표현\\n• 위험한 조합 (링크 +'}"
+    },
+    {
+      "name": "scam normal notice → safe (score 0)",
+      "ok": true,
+      "extra": "('result-card lvl-safe', 0)"
+    },
+    {
+      "name": "typosquat kaka0.com detected",
+      "ok": true,
+      "extra": "('result-card lvl-caution', '36점주의몇 가지 위험 신호가 있어요. 링크를 누르지 말고 보낸 사람을 직접 확인하세요.탐지된 위험 신호1개의 신호숫자·글자 바꿔치기 위장 도메인높음0을 O로, 1을 l로 바꿔 카카오 공식 주소처럼 보이게 만들었어요.kakao.com ← kaka0.com무료 AI 심층 분석가족·친구에게')"
+    },
+    {
+      "name": "shortener + @ trick detected",
+      "ok": true,
+      "extra": "54점위험스미싱이 의심돼요. 링크 클릭·앱 설치·송금을 멈추고 삭제하세요.탐지된 위험 신호2개의 신호@ 우회 링크높음주소 앞부분은 진짜 사이트처럼 보이지만, 실제로는 @ 뒤의 다른 주소로 연결돼요.bit.ly단축 URL중간단축 링크는 실제로 어디로 연결되는지 숨겨요. 누르기 전에 원래 "
+    },
+    {
+      "name": "scam clear resets to empty state",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "terms tab shows empty state",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "terms sample buttons = 3",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "terms 3-line summary present",
+      "ok": true,
+      "extra": "['1위험 조항 6건 — 과도한 위약금·해지 수수료, 환불·청약철회 불가, 개인정보 제3자 제공', '2가장 눈에 띄는 문구: “받을 수 없으며, 중도 해지 시 잔여 기간의 이용료는 반”', '3서명·동의 전에 표시된 조항을 삭제하거나 수정해 달라고 요청하세요.']"
+    },
+    {
+      "name": "subscription terms → many findings (>=5) incl. red",
+      "ok": true,
+      "extra": "(8, 6)"
+    },
+    {
+      "name": "subscription detects refund / jurisdiction / liability",
+      "ok": true,
+      "extra": "핵심 3줄 요약3 LINES1위험 조항 6건 — 과도한 위약금·해지 수수료, 환불·청약철회 불가, 개인정보 제3자 제공2가장 눈에 띄는 문구: “받을 수 없으며, 중도 해지 시 잔여 기간의 이용료는 반”3서명·동의 전에 표시된 조항을 삭제하거나 수정해 달라고 요청하세요.독소조항 의심 8건위험 6주의 2위험과도한 위약금·해지 수수료제3조 (환불) 이용자는 결제 후 어떠한 경우에도 환불받을 수 없으며, 중도 해지 시 잔여 기간의 "
+    },
+    {
+      "name": "terms highlight marks exist",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "part-time contract detects wage/damages/secret (>=4)",
+      "ok": true,
+      "extra": "(5, '핵심 3줄 요약3 LINES1위험 조항 4건 — 급여 공제·수당 미지급, 손해배상·위약벌 조항2가장 눈에 띄는 문구: “제2조 (수습 기간) 수습 기간 3개월 동안에는 최저임금의 90%를 지급할 수 있다.”3서명·동의 전에 표시된 조항을 삭제하거나 수정해 달라고 요청하세요.독소조항 의심 5건위험 4주의 1위험급여 공제·수당 미지급제2조 (수습 기간) 수습 ')"
+    },
+    {
+      "name": "second-hand notice: refund + liability flagged, no damages false positive",
+      "ok": true,
+      "extra": "['환불·청약철회 불가', '일방적 책임 면제']"
+    },
+    {
+      "name": "terms clear resets",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "files tab shows 0-byte upload badge",
+      "ok": true,
+      "extra": "\n            \n            서버 업로드 0바이트\n          "
+    },
+    {
+      "name": "files tab initial no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "compress: 3 images processed with before→after sizes",
+      "ok": true,
+      "extra": "['5.9 MB → 935 KB (-84%)', '2.6 MB → 978 KB (-63%)', '1.6 MB → 929 KB (-42%)']"
+    },
+    {
+      "name": "compress: EXIF/GPS removed badge on all items",
+      "ok": true,
+      "extra": "['1920×1280 · 원본 EXIF 감지 → 제거됨', '1600×1200 · EXIF·위치정보 제거됨', '1400×1400 · EXIF·위치정보 제거됨']"
+    },
+    {
+      "name": "compress: EXIF detected on JPEG test photo",
+      "ok": true,
+      "extra": "1920×1280 · 원본 EXIF 감지 → 제거됨"
+    },
+    {
+      "name": "compress: max resolution slider applied (<=1920px)",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "compress: bulk summary shows reduction",
+      "ok": true,
+      "extra": "3장 · 10.0 MB → 2.8 MB (-72%)"
+    },
+    {
+      "name": "single download is JPEG and much smaller",
+      "ok": true,
+      "extra": "957481"
+    },
+    {
+      "name": "single download has EXIF/GPS stripped",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "quality slider re-compresses to smaller file",
+      "ok": true,
+      "extra": "(957481, 437518)"
+    },
+    {
+      "name": "ZIP bulk download contains 3 stripped JPEGs",
+      "ok": true,
+      "extra": "['photo-gps-safekit.jpg', 'poster-safekit.jpg', 'receipt-safekit.jpg']"
+    },
+    {
+      "name": "files tools made zero upload requests (0 bytes sent)",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "pdf mode lists 3 images in order",
+      "ok": true,
+      "extra": "['1. photo-gps.jpg', '2. poster.png', '3. receipt.webp']"
+    },
+    {
+      "name": "pdf mode reorder (down) works",
+      "ok": true,
+      "extra": "['1. poster.png', '2. photo-gps.jpg', '3. receipt.webp']"
+    },
+    {
+      "name": "pdf created in browser (no server)",
+      "ok": true,
+      "extra": "PDF 완성 · 3페이지 · 4.7 MB"
+    },
+    {
+      "name": "merged PDF opens with 3 A4 pages",
+      "ok": true,
+      "extra": "[(842, 595), (842, 595), (595, 842)]"
+    },
+    {
+      "name": "merged PDF page has rendered image content",
+      "ok": true,
+      "extra": "2920"
+    },
+    {
+      "name": "pdf mode no horizontal overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "EN switch: html lang + tab labels",
+      "ok": true,
+      "extra": "('en', ['🛡️ Scam Check', '📄 Contract Check', '🔒 Local Files'])"
+    },
+    {
+      "name": "EN scam analysis renders English reasons",
+      "ok": true,
+      "extra": "92/100DangerThis looks like a scam. Stop: don't click, install apps or send money. Delete it.Red flags found5 signalsPossible brand / agency impersonationHighIt"
+    },
+    {
+      "name": "JA switch: tab labels + Japanese findings",
+      "ok": true,
+      "extra": "(['🛡️ 詐欺判定', '📄 規約チェック', '🔒 ローカルファイル'], ['給与控除・手当未払い', '給与控除・手当未払い', '給与控除・手当未払い', '損害賠償・違約罰の条項', '秘密保持・競業避止'])"
+    },
+    {
+      "name": "back to KO restores Korean UI",
+      "ok": true,
+      "extra": "['🛡️ 사기 판별', '📄 약관 체크', '🔒 로컬 파일 도구']"
+    },
+    {
+      "name": "desktop: zero console/page errors",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "desktop: zero failed/4xx responses",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "mobile 390x844: no horizontal overflow at load",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "mobile: all 3 tab labels fully visible (not truncated)",
+      "ok": true,
+      "extra": "[{'txt': '🛡️ 사기 판별', 'sw': 117, 'cw': 117}, {'txt': '📄 약관 체크', 'sw': 117, 'cw': 117}, {'txt': '🔒 로컬 파일 도구', 'sw': 117, 'cw': 117}]"
+    },
+    {
+      "name": "mobile: header controls fit in one row",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "mobile: scam result rendered, no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "mobile: terms result rendered, no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "mobile: files tab no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "mobile: 3 images compressed, no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "mobile: file rows fit inside viewport",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "mobile: image→PDF works, no overflow",
+      "ok": true,
+      "extra": "0"
+    },
+    {
+      "name": "mobile: zero console/page errors",
+      "ok": true,
+      "extra": "[]"
+    },
+    {
+      "name": "mobile: zero failed/4xx responses",
+      "ok": true,
+      "extra": "[]"
+    }
+  ]
+}

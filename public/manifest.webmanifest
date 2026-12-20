@@ -1,0 +1,19 @@
+{
+  "name": "SafeKit — 스미싱 판별·약관 체크·로컬 파일 도구",
+  "short_name": "SafeKit",
+  "description": "스미싱·사기 문자/링크 판별, 약관 독소조항 체크, 서버 업로드 0% 이미지 압축·EXIF 제거·PDF 합치기를 한 곳에서 무료로.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f5f3",
+  "theme_color": "#3182f6",
+  "categories": ["utilities", "productivity", "security"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

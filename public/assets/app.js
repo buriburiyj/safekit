@@ -1,0 +1,827 @@
+/* SafeKit UI controller — tabs, i18n, theme, results, local files, AI request, sponsor slot */
+(function () {
+  var I18N = window.SAFEKIT_I18N;
+  var R = window.SAFEKIT_RULES;
+  var A = window.SAFEKIT_ANALYZE;
+  var F = window.SAFEKIT_FILES;
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(s) {
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  var state = {
+    lang: "ko",
+    theme: "light",
+    tab: "scam",
+    scam: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null },
+    terms: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null },
+    files: {
+      mode: "compress", items: [], quality: 0.8, maxDim: 1920, seq: 0,
+      procSeq: 0, zipping: false, pdfBusy: false, pdfResult: null, pdfError: null
+    }
+  };
+
+  function t(key) {
+    var d = I18N[state.lang] || I18N.ko;
+    if (d[key] !== undefined) return d[key];
+    if (I18N.ko[key] !== undefined) return I18N.ko[key];
+    return key;
+  }
+  function loc(obj) {
+    if (!obj) return "";
+    return obj[state.lang] || obj.ko || "";
+  }
+  function fmt(str, map) {
+    return String(str).replace(/\{(\w+)\}/g, function (m, k) { return map[k] !== undefined ? map[k] : m; });
+  }
+
+  /* ---------------------------------------------------------- toast */
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $("#toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("show"); }, 2400);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed"; ta.style.top = "-1000px"; ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  /* ---------------------------------------------------------- i18n / theme */
+  function setMeta(selector, attr, value) {
+    var el = document.head.querySelector(selector);
+    if (el) el.setAttribute(attr, value);
+  }
+
+  function applyI18n() {
+    try { localStorage.setItem("safekit_lang", state.lang); } catch (e) {}
+    document.documentElement.lang = t("html.lang");
+    document.title = t("doc.title");
+    setMeta('meta[name="description"]', "content", t("doc.desc"));
+    setMeta('meta[property="og:title"]', "content", t("doc.title"));
+    setMeta('meta[property="og:description"]', "content", t("doc.desc"));
+    setMeta('meta[name="twitter:title"]', "content", t("doc.title"));
+    setMeta('meta[name="twitter:description"]', "content", t("doc.desc"));
+    setMeta('meta[property="og:locale"]', "content", state.lang === "ko" ? "ko_KR" : (state.lang === "ja" ? "ja_JP" : "en_US"));
+
+    $$("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+    $$("[data-i18n-placeholder]").forEach(function (el) { el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder"))); });
+    $$("[data-i18n-aria]").forEach(function (el) { el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria"))); });
+    $$(".lang-switch button").forEach(function (b) { b.classList.toggle("is-active", b.getAttribute("data-lang") === state.lang); });
+
+    renderChips();
+    renderSponsor();
+    renderScam();
+    renderTerms();
+    renderFiles();
+  }
+
+  function setTheme(th) {
+    state.theme = th === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    try { localStorage.setItem("safekit_theme", state.theme); } catch (e) {}
+  }
+
+  /* ---------------------------------------------------------- tabs */
+  function setTab(name, skipHash) {
+    if (["scam", "terms", "files"].indexOf(name) === -1) name = "scam";
+    state.tab = name;
+    $$(".tab").forEach(function (b) {
+      var on = b.getAttribute("data-tab") === name;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;
+    });
+    $$(".panel").forEach(function (p) {
+      var on = p.id === "panel-" + name;
+      p.classList.toggle("is-active", on);
+      p.hidden = !on;
+    });
+    if (!skipHash && history.replaceState) {
+      try { history.replaceState(null, "", "#" + name); } catch (e) {}
+    }
+  }
+
+  /* ---------------------------------------------------------- chips (samples) */
+  function renderChips() {
+    var scamBox = $("#scamChips");
+    if (scamBox) {
+      $$(".chip", scamBox).forEach(function (c) { c.remove(); });
+      (R.SCAM_SAMPLES[state.lang] || R.SCAM_SAMPLES.ko).forEach(function (s) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "chip"; b.textContent = t(s.key);
+        b.addEventListener("click", function () {
+          $("#scamInput").value = s.text;
+          runScam();
+        });
+        scamBox.appendChild(b);
+      });
+    }
+    var termsBox = $("#termsChips");
+    if (termsBox) {
+      $$(".chip", termsBox).forEach(function (c) { c.remove(); });
+      (R.TERMS_SAMPLES[state.lang] || R.TERMS_SAMPLES.ko).forEach(function (s) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "chip"; b.textContent = t(s.key);
+        b.addEventListener("click", function () {
+          $("#termsInput").value = s.text;
+          runTerms();
+        });
+        termsBox.appendChild(b);
+      });
+    }
+  }
+
+  /* ---------------------------------------------------------- sponsor / PLUS */
+  function renderSponsor() {
+    var slot = $("#sponsorSlot");
+    if (!slot) return;
+    var list = R.SPONSORS || [];
+    if (!list.length) { slot.innerHTML = ""; return; }
+    slot.innerHTML = list.map(function (sp) {
+      return '<a class="sponsor-card" href="' + esc(sp.url) + '" target="_blank" rel="noopener sponsored">' +
+        '<div class="sponsor-main">' +
+        '<div class="sponsor-label">' + esc(t("sponsor.label")) + '<span class="sponsor-badge">' + esc(t("sponsor.house")) + "</span></div>" +
+        '<div class="sponsor-title">' + esc(loc(sp.title)) + "</div>" +
+        '<div class="sponsor-desc">' + esc(loc(sp.desc)) + "</div>" +
+        "</div>" +
+        '<span class="sponsor-cta">' + esc(loc(sp.cta)) + " →</span></a>";
+    }).join("");
+  }
+
+  /* ---------------------------------------------------------- SCAM tab */
+  var GAUGE_LEN = 2 * Math.PI * 44;
+
+  function emptyCard(titleKey, descKey, kind) {
+    var icon = kind === "terms"
+      ? '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M12 9v5M12 17h.01"/></svg>';
+    return '<div class="result-card empty">' + icon +
+      '<div class="empty-title">' + esc(t(titleKey)) + "</div>" +
+      '<div class="empty-desc">' + esc(t(descKey)) + "</div></div>";
+  }
+
+  function aiBoxHtml(kind) {
+    var st = state[kind];
+    if (st.aiState === "loading") {
+      return '<div class="ai-panel" id="' + kind + 'AiPanel"><div class="ai-head"><span class="spinner"></span>' + esc(t(kind + ".ai.loading")) + "</div></div>";
+    }
+    if (st.aiState === "done" && st.ai) {
+      return '<div class="ai-panel" id="' + kind + 'AiPanel"><div class="ai-head">' + esc(t(kind + ".ai.title")) + '</div><div class="ai-body">' + esc(st.ai) + "</div></div>";
+    }
+    if (st.aiState === "error") {
+      return '<div class="ai-panel" id="' + kind + 'AiPanel"><div class="ai-head">' + esc(t(kind + ".ai.title")) + '</div><p class="ai-error">' + esc(t(kind + ".ai.error")) + "</p></div>";
+    }
+    return "";
+  }
+
+  function renderScam() {
+    var box = $("#scamResult");
+    if (!box) return;
+    var res = state.scam.result;
+    if (!res) { box.innerHTML = emptyCard("scam.empty_title", "scam.empty_desc", "scam"); return; }
+    var offset = GAUGE_LEN * (1 - Math.max(0, Math.min(100, res.score)) / 100);
+    var html = '<div class="result-card lvl-' + res.level + '" id="scamCard">';
+    html += '<div class="score-row">';
+    html += '<div class="gauge" role="img" aria-label="' + esc(t("scam.score_label")) + " " + res.score + '">' +
+      '<svg viewBox="0 0 112 112" aria-hidden="true"><circle class="gauge-track" cx="56" cy="56" r="44"/>' +
+      '<circle class="gauge-bar" cx="56" cy="56" r="44" stroke-dasharray="' + GAUGE_LEN.toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) + '"/></svg>' +
+      '<div class="gauge-num"><strong>' + res.score + "</strong><span>" + esc(t("scam.score_unit") || "/100") + "</span></div></div>";
+    html += '<div class="score-info"><span class="level-badge">' + esc(t("scam.level." + res.level)) + "</span>" +
+      '<p class="verdict-desc" style="margin-top:9px;font-size:14.5px">' + esc(t("scam.verdict." + res.level)) + "</p></div>";
+    html += "</div>";
+
+    html += '<div class="reasons-head"><h3>' + esc(t("scam.reasons")) + '</h3><span class="reasons-count">' + res.findings.length + esc(t("scam.count")) + "</span></div>";
+    if (res.findings.length) {
+      html += '<div class="reason-list">';
+      res.findings.forEach(function (f) {
+        html += '<div class="reason sev-' + f.sev + '">' +
+          '<div class="reason-top"><span class="reason-title">' + esc(loc(f.title)) + '</span><span class="sev-tag ' + f.sev + '">' + esc(t("scam.sev." + f.sev)) + "</span></div>" +
+          '<div class="reason-desc">' + esc(loc(f.desc)) + "</div>" +
+          (f.evidence ? '<span class="reason-ev">' + esc(f.evidence) + "</span>" : "") +
+          "</div>";
+      });
+      html += "</div>";
+    } else {
+      html += '<p class="none-note">' + esc(t("scam.no_reason")) + "</p>";
+    }
+
+    html += '<div class="result-actions">' +
+      '<button type="button" class="btn ai" id="scamAiBtn"' + (state.scam.aiState === "loading" ? " disabled" : "") + ">" + esc(t("scam.ai")) + "</button>" +
+      '<button type="button" class="btn subtle" id="scamShareBtn">' + esc(t("scam.share")) + "</button>" +
+      "</div>";
+    html += '<p class="ai-consent">' + esc(t("scam.ai.consent")) + "</p>";
+    html += '<div id="scamAiBox">' + aiBoxHtml("scam") + "</div>";
+    html += '<p class="disclaimer" style="margin-top:12px">' + esc(t("scam.footnote")) + "</p>";
+    html += "</div>";
+    box.innerHTML = html;
+
+    var aiBtn = $("#scamAiBtn");
+    if (aiBtn) aiBtn.addEventListener("click", function () { requestAi("scam"); });
+    var shBtn = $("#scamShareBtn");
+    if (shBtn) shBtn.addEventListener("click", shareScam);
+  }
+
+  function runScam() {
+    var text = $("#scamInput").value;
+    state.scam.result = A.analyzeScam(text);
+    state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
+    renderScam();
+  }
+
+  function shareScam() {
+    var res = state.scam.result;
+    if (!res) return;
+    var lines = [t("scam.share.head")];
+    lines.push(t("scam.share.level") + ": " + res.score + "/100 (" + t("scam.level." + res.level) + ")");
+    if (res.findings.length) {
+      lines.push(t("scam.share.reasons") + ":");
+      res.findings.slice(0, 6).forEach(function (f) { lines.push("• " + loc(f.title)); });
+    }
+    var raw = $("#scamInput").value.trim();
+    if (raw) {
+      lines.push("");
+      lines.push(raw.length > 180 ? raw.slice(0, 180) + "…" : raw);
+    }
+    lines.push("");
+    lines.push(t("scam.share.tail"));
+    copyText(lines.join("\n")).then(function (ok) {
+      toast(ok ? t("scam.share.copied") : t("scam.share.fail"));
+    });
+  }
+
+  /* ---------------------------------------------------------- TERMS tab */
+  function highlightFinding(f) {
+    var s = f.display || f.sentence || "";
+    var a = Math.max(0, Math.min(s.length, f.markStart || 0));
+    var b = Math.max(a, Math.min(s.length, f.markEnd || 0));
+    return esc(s.slice(0, a)) + "<mark>" + esc(s.slice(a, b)) + "</mark>" + esc(s.slice(b));
+  }
+
+  function renderTerms() {
+    var box = $("#termsResult");
+    if (!box) return;
+    var res = state.terms.result;
+    if (!res) { box.innerHTML = emptyCard("terms.empty_title", "terms.empty_desc", "terms"); return; }
+    var summary = A.buildTermSummary(res, state.lang, t);
+    var html = "";
+
+    html += '<div class="result-card summary-card" id="termsSummary">' +
+      '<div class="summary-head"><h2>' + esc(t("terms.summary")) + '</h2><span class="summary-tag">3 LINES</span></div>' +
+      '<ol class="summary-list">';
+    summary.forEach(function (line, i) {
+      html += '<li><span class="summary-num">' + (i + 1) + "</span><span>" + esc(line) + "</span></li>";
+    });
+    html += "</ol></div>";
+
+    if (res.findings.length) {
+      html += '<div class="result-card findings-card" id="termsFindings">' +
+        '<div class="findings-head"><h3>' + esc(t("terms.findings")) + " " + res.findings.length + esc(t("terms.count_unit")) + "</h3>" +
+        '<div class="findings-counts">' +
+        (res.counts.high ? '<span class="count-pill high">' + esc(t("terms.sev.high")) + " " + res.counts.high + "</span>" : "") +
+        (res.counts.medium ? '<span class="count-pill medium">' + esc(t("terms.sev.medium")) + " " + res.counts.medium + "</span>" : "") +
+        "</div></div>" +
+        '<div class="finding-list">';
+      res.findings.forEach(function (f) {
+        html += '<div class="finding sev-' + f.sev + '">' +
+          '<div class="finding-top"><span class="sev-tag ' + f.sev + '">' + esc(t("terms.sev." + f.sev)) + '</span><span class="finding-title">' + esc(loc(f.title)) + "</span></div>" +
+          '<div class="finding-quote">' + highlightFinding(f) + "</div>" +
+          '<div class="finding-desc">' + esc(loc(f.desc)) + "</div>" +
+          "</div>";
+      });
+      html += "</div></div>";
+    } else {
+      html += '<div class="result-card" id="termsFindings"><div class="empty-title">' + esc(t("terms.none_title")) + '</div><p class="none-note">' + esc(t("terms.none")) + " " + esc(t("terms.none_desc")) + "</p></div>";
+    }
+
+    html += '<div class="result-actions">' +
+      '<button type="button" class="btn ai" id="termsAiBtn"' + (state.terms.aiState === "loading" ? " disabled" : "") + ">" + esc(t("terms.ai")) + "</button>" +
+      "</div>";
+    html += '<p class="ai-consent">' + esc(t("terms.ai.consent")) + "</p>";
+    html += '<div id="termsAiBox">' + aiBoxHtml("terms") + "</div>";
+    html += '<p class="disclaimer" style="margin-top:10px">' + esc(t("terms.disclaimer")) + "</p>";
+    box.innerHTML = html;
+    var aiBtn = $("#termsAiBtn");
+    if (aiBtn) aiBtn.addEventListener("click", function () { requestAi("terms"); });
+  }
+
+  function runTerms() {
+    var text = $("#termsInput").value;
+    state.terms.result = A.analyzeTerms(text);
+    state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
+    renderTerms();
+  }
+
+  /* ---------------------------------------------------------- AI proxy call */
+  function cleanAiText(s) {
+    return String(s)
+      .replace(/\r/g, "")
+      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .replace(/^#{1,6}\s*/gm, "")
+      .replace(/^[ \t]*[-*]\s+/gm, "• ")
+      .trim();
+  }
+
+  function requestAi(kind) {
+    var input = kind === "scam" ? $("#scamInput") : $("#termsInput");
+    var text = input ? input.value.trim() : "";
+    if (!text) return;
+    var st = state[kind];
+    if (kind === "scam" && !st.result) runScam();
+    if (kind === "terms" && !st.result) runTerms();
+    if (st.aiState === "loading") return;
+    var reqId = ++st.aiReq;
+    st.aiState = "loading"; st.ai = null;
+    if (kind === "scam") renderScam(); else renderTerms();
+
+    var localCats = [];
+    var localScore = null;
+    if (st.result) {
+      if (kind === "scam") {
+        localScore = st.result.score + "/100 (" + st.result.level + ")";
+        localCats = st.result.findings.map(function (f) { return loc(f.title); });
+      } else {
+        localCats = st.result.findings.map(function (f) { return loc(f.title) + " [" + f.sev + "]"; });
+      }
+    }
+
+    fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: kind,
+        lang: state.lang,
+        text: text.slice(0, 4000),
+        local: localCats.slice(0, 12),
+        score: localScore
+      })
+    }).then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+      .then(function (data) {
+        if (st.aiReq !== reqId) return;
+        if (data && data.ok && typeof data.text === "string" && data.text.trim()) {
+          st.ai = cleanAiText(data.text).slice(0, 6000);
+          st.aiState = "done";
+        } else {
+          st.aiState = "error";
+        }
+        if (kind === "scam") renderScam(); else renderTerms();
+      })
+      .catch(function () {
+        if (st.aiReq !== reqId) return;
+        st.aiState = "error";
+        if (kind === "scam") renderScam(); else renderTerms();
+      });
+  }
+
+  /* ---------------------------------------------------------- LOCAL FILES tab */
+  var IMG_RE = /^image\/(jpe?g|png|webp)$/i;
+
+  function isImageFile(f) {
+    return IMG_RE.test(f.type || "") || /\.(jpe?g|png|webp)$/i.test(f.name || "");
+  }
+
+  function fileNameBase(name) {
+    return String(name || "image").replace(/\.[^.]+$/, "") || "image";
+  }
+
+  function addFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (!files.length) return;
+    var bad = false;
+    files.forEach(function (f) {
+      if (!isImageFile(f)) { bad = true; return; }
+      var item = {
+        id: ++state.files.seq,
+        file: f,
+        name: f.name || ("image-" + state.files.seq),
+        size: f.size,
+        thumbUrl: URL.createObjectURL(f),
+        exif: false,
+        status: "queued",
+        out: null,
+        error: null
+      };
+      state.files.items.push(item);
+    });
+    if (bad) toast(t("files.error_type"));
+    state.files.pdfResult = null; state.files.pdfError = null;
+    if (state.files.mode === "compress") processItems(state.files.items.filter(function (it) { return it.status === "queued"; }));
+    else renderFiles();
+  }
+
+  function processItems(list) {
+    if (!list.length) return;
+    var seq = ++state.files.procSeq;
+    var opts = { quality: state.files.quality, maxDim: state.files.maxDim };
+    list.forEach(function (it) { it.status = "processing"; it.out = null; it.error = null; it._seq = seq; });
+    renderFiles();
+    list.forEach(function (it) {
+      Promise.all([F.hasExif(it.file), F.compressImage(it.file, opts)]).then(function (pair) {
+        if (it._seq !== seq) return;
+        it.exif = pair[0];
+        var out = pair[1];
+        it.out = { blob: out.blob, width: out.width, height: out.height, size: out.blob.size };
+        it.status = "done";
+        renderFiles();
+      }).catch(function (e) {
+        if (it._seq !== seq) return;
+        it.status = "error";
+        it.error = (e && e.message === "decode_failed") ? "decode" : "error";
+        renderFiles();
+      });
+    });
+  }
+
+  function reprocessAll() {
+    if (!state.files.items.length) { renderFiles(); return; }
+    processItems(state.files.items.slice());
+  }
+
+  function removeItem(id) {
+    var idx = state.files.items.findIndex(function (it) { return it.id === id; });
+    if (idx === -1) return;
+    var it = state.files.items[idx];
+    try { URL.revokeObjectURL(it.thumbUrl); } catch (e) {}
+    state.files.items.splice(idx, 1);
+    state.files.pdfResult = null; state.files.pdfError = null;
+    renderFiles();
+  }
+
+  function moveItem(id, dir) {
+    var idx = state.files.items.findIndex(function (it) { return it.id === id; });
+    var j = idx + dir;
+    if (idx === -1 || j < 0 || j >= state.files.items.length) return;
+    var tmp = state.files.items[idx];
+    state.files.items[idx] = state.files.items[j];
+    state.files.items[j] = tmp;
+    state.files.pdfResult = null; state.files.pdfError = null;
+    renderFiles();
+  }
+
+  function pctDiff(orig, out) {
+    if (!orig) return 0;
+    return Math.round((1 - out / orig) * 100);
+  }
+
+  function signedPct(n) { return (n >= 0 ? "-" : "+") + Math.abs(n) + "%"; }
+
+  async function downloadZip() {
+    var fstate = state.files;
+    if (fstate.zipping) return;
+    var done = fstate.items.filter(function (it) { return it.status === "done" && it.out; });
+    if (!done.length) return;
+    fstate.zipping = true; renderFiles();
+    try {
+      var entries = [];
+      var used = {};
+      for (var i = 0; i < done.length; i++) {
+        var it = done[i];
+        var buf = await it.out.blob.arrayBuffer();
+        var base = fileNameBase(it.name);
+        var nm = base + "-safekit.jpg";
+        if (used[nm]) { nm = base + "-" + (used[nm] + 1) + "-safekit.jpg"; }
+        used[base + "-safekit.jpg"] = (used[base + "-safekit.jpg"] || 1) + 1;
+        if (used[nm] === undefined) used[nm] = 1;
+        entries.push({ name: nm, data: new Uint8Array(buf) });
+      }
+      var zip = F.buildZip(entries);
+      F.downloadBlob(zip, "safekit-compressed.zip");
+    } catch (e) {
+      toast("ZIP error");
+    }
+    fstate.zipping = false; renderFiles();
+  }
+
+  async function makePdf() {
+    var fstate = state.files;
+    if (fstate.pdfBusy || !fstate.items.length) return;
+    fstate.pdfBusy = true; fstate.pdfResult = null; fstate.pdfError = null;
+    renderFiles();
+    try {
+      var jpegs = [];
+      for (var i = 0; i < fstate.items.length; i++) {
+        var it = fstate.items[i];
+        var out = await F.compressImage(it.file, { quality: 0.9, maxDim: 2400, mime: "image/jpeg" });
+        var buf = await out.blob.arrayBuffer();
+        jpegs.push({ data: new Uint8Array(buf), width: out.width, height: out.height });
+      }
+      var blob = F.buildPdf(jpegs);
+      fstate.pdfResult = { blob: blob, pages: jpegs.length, size: blob.size };
+    } catch (e) {
+      fstate.pdfError = (e && e.message === "decode_failed") ? "decode" : "error";
+    }
+    fstate.pdfBusy = false;
+    renderFiles();
+  }
+
+  function renderFiles() {
+    var fstate = state.files;
+    var mode = fstate.mode;
+    var isCompress = mode === "compress";
+
+    // Mode buttons
+    $$(".seg-btn").forEach(function (b) {
+      var on = b.getAttribute("data-fmode") === mode;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    // Dropzone texts
+    var dt = $("#dropTitle"), ds = $("#dropSub");
+    if (dt) { dt.setAttribute("data-i18n", "files.drop." + mode + ".title"); dt.textContent = t("files.drop." + mode + ".title"); }
+    if (ds) { ds.setAttribute("data-i18n", "files.drop." + mode + ".sub"); ds.textContent = t("files.drop." + mode + ".sub"); }
+    // Controls visibility
+    var cc = $("#compressControls"); if (cc) cc.hidden = !isCompress;
+    var ph = $("#pdfHint"); if (ph) ph.hidden = isCompress;
+    // Quality output
+    var qOut = $("#qualityOut"); if (qOut) qOut.textContent = Math.round(fstate.quality * 100) + "%";
+
+    var items = fstate.items;
+    var toolbar = $("#fileToolbar");
+    if (toolbar) {
+      if (!items.length) {
+        toolbar.hidden = true; toolbar.innerHTML = "";
+      } else if (isCompress) {
+        toolbar.hidden = false;
+        var done = items.filter(function (it) { return it.status === "done" && it.out; });
+        var busy = items.some(function (it) { return it.status === "processing" || it.status === "queued"; });
+        var origSum = items.reduce(function (a, it) { return a + it.size; }, 0);
+        var outSum = done.reduce(function (a, it) { return a + it.out.size; }, 0);
+        var info;
+        if (busy) info = esc(t("files.processing")) + " (" + done.length + "/" + items.length + ")";
+        else if (done.length) info = esc(fmt(t("files.bulk_summary"), { n: done.length, from: F.formatBytes(origSum), to: F.formatBytes(outSum), pct: signedPct(pctDiff(origSum, outSum)) }));
+        else info = "";
+        toolbar.innerHTML = '<div class="toolbar-info">' + info + "</div>" +
+          '<div class="toolbar-btns"><button type="button" class="btn primary" id="zipBtn"' + (busy || !done.length || fstate.zipping ? " disabled" : "") + ">" + esc(fstate.zipping ? t("files.zipping") : t("files.download_all")) + "</button></div>";
+        var zb = $("#zipBtn"); if (zb) zb.addEventListener("click", downloadZip);
+      } else {
+        toolbar.hidden = false;
+        var sb = fstate.pdfBusy ? t("files.pdf.making") : t("files.pdf.make");
+        var extra = "";
+        if (fstate.pdfResult) {
+          extra = '<button type="button" class="btn primary" id="pdfDlBtn">' + esc(t("files.pdf.download")) + " (" + esc(F.formatBytes(fstate.pdfResult.size)) + ")</button>";
+        }
+        toolbar.innerHTML = '<div class="toolbar-info">' +
+          (fstate.pdfResult ? esc(t("files.pdf.done")) + " · " + esc(fmt(t("files.pdf.pages"), { n: fstate.pdfResult.pages, size: F.formatBytes(fstate.pdfResult.size) })) :
+            fstate.pdfError ? esc(fstate.pdfError === "decode" ? t("files.error_decode") : t("files.error_type")) :
+            items.length + " · " + esc(state.lang === "ko" ? "이미지" : (state.lang === "ja" ? "枚" : "image(s)"))) +
+          '</div><div class="toolbar-btns">' +
+          '<button type="button" class="btn subtle" id="pdfMakeBtn"' + (fstate.pdfBusy ? " disabled" : "") + ">" + esc(sb) + "</button>" + extra + "</div>";
+        var mb = $("#pdfMakeBtn"); if (mb) mb.addEventListener("click", makePdf);
+        var db = $("#pdfDlBtn");
+        if (db) db.addEventListener("click", function () {
+          if (fstate.pdfResult) F.downloadBlob(fstate.pdfResult.blob, "safekit-merged.pdf");
+        });
+      }
+    }
+
+    var list = $("#fileList");
+    if (!list) return;
+    if (!items.length) {
+      list.innerHTML = '<div class="file-empty">' + esc(t("files.empty")) + "</div>";
+      return;
+    }
+    var html = "";
+    items.forEach(function (it, i) {
+      if (isCompress) {
+        var busy = it.status === "processing" || it.status === "queued";
+        var stats, sub = "";
+        if (it.status === "done" && it.out) {
+          var diff = pctDiff(it.size, it.out.size);
+          stats = esc(F.formatBytes(it.size)) + " → <strong>" + esc(F.formatBytes(it.out.size)) + "</strong> (" + signedPct(diff) + ")";
+          sub = esc(fmt(t("files.dims"), { w: it.out.width, h: it.out.height })) + ' · <span class="ok">' + esc(it.exif ? t("files.exif_detected") : t("files.exif_removed")) + "</span>";
+        } else if (it.status === "error") {
+          stats = esc(it.error === "decode" ? t("files.error_decode") : t("files.error_type"));
+        } else {
+          stats = esc(F.formatBytes(it.size)) + " · " + esc(t("files.processing"));
+        }
+        html += '<div class="file-item' + (busy ? " is-busy" : "") + '" data-id="' + it.id + '">' +
+          '<img class="thumb" src="' + esc(it.thumbUrl) + '" alt="" loading="lazy">' +
+          '<div class="file-meta"><div class="file-name" title="' + esc(it.name) + '">' + esc(it.name) + "</div>" +
+          '<div class="file-stats">' + stats + "</div>" +
+          (sub ? '<div class="file-sub">' + sub + "</div>" : "") +
+          "</div>" +
+          '<div class="file-btns">' +
+          (it.status === "done" && it.out ? '<button type="button" class="mini-btn" data-act="dl" data-id="' + it.id + '">' + esc(t("files.download")) + "</button>" : "") +
+          '<button type="button" class="mini-btn sq danger" data-act="rm" data-id="' + it.id + '" aria-label="' + esc(t("files.remove")) + '" title="' + esc(t("files.remove")) + '">✕</button>' +
+          "</div></div>";
+      } else {
+        html += '<div class="file-item" data-id="' + it.id + '">' +
+          '<img class="thumb" src="' + esc(it.thumbUrl) + '" alt="" loading="lazy">' +
+          '<div class="file-meta"><div class="file-name" title="' + esc(it.name) + '">' + (i + 1) + ". " + esc(it.name) + "</div>" +
+          '<div class="file-stats">' + esc(F.formatBytes(it.size)) + " · " + esc(it.file.type || "image") + "</div>" +
+          "</div>" +
+          '<div class="file-btns">' +
+          '<button type="button" class="mini-btn sq" data-act="up" data-id="' + it.id + '"' + (i === 0 ? " disabled" : "") + ' aria-label="' + esc(t("files.up")) + '" title="' + esc(t("files.up")) + '">↑</button>' +
+          '<button type="button" class="mini-btn sq" data-act="down" data-id="' + it.id + '"' + (i === items.length - 1 ? " disabled" : "") + ' aria-label="' + esc(t("files.down")) + '" title="' + esc(t("files.down")) + '">↓</button>' +
+          '<button type="button" class="mini-btn sq danger" data-act="rm" data-id="' + it.id + '" aria-label="' + esc(t("files.remove")) + '" title="' + esc(t("files.remove")) + '">✕</button>' +
+          "</div></div>";
+      }
+    });
+    list.innerHTML = html;
+  }
+
+  /* ---------------------------------------------------------- events */
+  function bindEvents() {
+    // Tabs
+    $$(".tab").forEach(function (b) {
+      b.addEventListener("click", function () { setTab(b.getAttribute("data-tab")); });
+      b.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        var tabs = $$(".tab");
+        var idx = tabs.indexOf(b);
+        var next = tabs[(idx + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+        next.focus(); setTab(next.getAttribute("data-tab"));
+      });
+    });
+
+    // Theme
+    $("#themeBtn").addEventListener("click", function () {
+      setTheme(state.theme === "dark" ? "light" : "dark");
+    });
+
+    // Language
+    $$(".lang-switch button").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var nl = b.getAttribute("data-lang");
+        if (nl === state.lang) return;
+        state.lang = nl;
+        state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
+        state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
+        if ($("#scamInput").value.trim()) state.scam.result = A.analyzeScam($("#scamInput").value);
+        if ($("#termsInput").value.trim()) state.terms.result = A.analyzeTerms($("#termsInput").value);
+        applyI18n();
+      });
+    });
+
+    // PLUS dialog
+    var dlg = $("#plusDialog");
+    $("#plusBtn").addEventListener("click", function () {
+      if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute("open", "");
+    });
+    $("#plusClose").addEventListener("click", function () { if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg && dlg.close) dlg.close(); });
+
+    // Scam input
+    var scamInput = $("#scamInput");
+    scamInput.addEventListener("input", function () {
+      clearTimeout(state.scam.timer);
+      state.scam.timer = setTimeout(runScam, 180);
+    });
+    $("#scamCheck").addEventListener("click", function () {
+      clearTimeout(state.scam.timer);
+      if (!scamInput.value.trim()) { scamInput.focus(); return; }
+      state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
+      runScam();
+    });
+    $("#scamClear").addEventListener("click", function () {
+      scamInput.value = "";
+      state.scam.result = null; state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
+      renderScam(); scamInput.focus();
+    });
+
+    // Terms input
+    var termsInput = $("#termsInput");
+    termsInput.addEventListener("input", function () {
+      clearTimeout(state.terms.timer);
+      state.terms.timer = setTimeout(runTerms, 180);
+    });
+    $("#termsCheck").addEventListener("click", function () {
+      clearTimeout(state.terms.timer);
+      if (!termsInput.value.trim()) { termsInput.focus(); return; }
+      state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
+      runTerms();
+    });
+    $("#termsClear").addEventListener("click", function () {
+      termsInput.value = "";
+      state.terms.result = null; state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
+      renderTerms(); termsInput.focus();
+    });
+
+    // File mode switch
+    $$(".seg-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var m = b.getAttribute("data-fmode");
+        if (m === state.files.mode) return;
+        state.files.mode = m;
+        state.files.pdfResult = null; state.files.pdfError = null;
+        renderFiles();
+        if (m === "compress") {
+          var need = state.files.items.filter(function (it) { return it.status !== "done"; });
+          if (need.length) processItems(need);
+        }
+      });
+    });
+
+    // Dropzone
+    var dz = $("#dropzone"), fi = $("#fileInput");
+    dz.addEventListener("click", function () { fi.click(); });
+    dz.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fi.click(); }
+    });
+    fi.addEventListener("change", function () {
+      addFiles(fi.files);
+      fi.value = "";
+    });
+    ["dragenter", "dragover"].forEach(function (ev) {
+      dz.addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); dz.classList.add("is-drag"); });
+    });
+    ["dragleave", "dragend"].forEach(function (ev) {
+      dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove("is-drag"); });
+    });
+    dz.addEventListener("drop", function (e) {
+      e.preventDefault(); e.stopPropagation(); dz.classList.remove("is-drag");
+      if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+    });
+    // Prevent the browser from opening dropped files outside the dropzone
+    ["dragover", "drop"].forEach(function (ev) {
+      window.addEventListener(ev, function (e) { if (!dz.contains(e.target)) e.preventDefault(); });
+    });
+
+    // Quality / max dimension
+    var qr = $("#qualityRange");
+    var qTimer = null;
+    qr.addEventListener("input", function () {
+      state.files.quality = Math.max(0.3, Math.min(0.95, Number(qr.value) / 100));
+      $("#qualityOut").textContent = qr.value + "%";
+      clearTimeout(qTimer);
+      qTimer = setTimeout(function () { if (state.files.mode === "compress") reprocessAll(); }, 260);
+    });
+    $("#maxDimSelect").addEventListener("change", function () {
+      state.files.maxDim = Number($("#maxDimSelect").value) || 0;
+      if (state.files.mode === "compress") reprocessAll();
+    });
+
+    // File list actions (delegated)
+    $("#fileList").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      var id = Number(btn.getAttribute("data-id"));
+      var act = btn.getAttribute("data-act");
+      var it = state.files.items.find(function (x) { return x.id === id; });
+      if (!it) return;
+      if (act === "rm") removeItem(id);
+      else if (act === "up") moveItem(id, -1);
+      else if (act === "down") moveItem(id, 1);
+      else if (act === "dl" && it.out) F.downloadBlob(it.out.blob, fileNameBase(it.name) + "-safekit.jpg");
+    });
+  }
+
+  /* ---------------------------------------------------------- boot */
+  function boot() {
+    // Restore preferences
+    try {
+      var savedTheme = localStorage.getItem("safekit_theme");
+      if (savedTheme === "light" || savedTheme === "dark") state.theme = savedTheme;
+      else state.theme = (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+      var savedLang = localStorage.getItem("safekit_lang");
+      if (savedLang === "ko" || savedLang === "en" || savedLang === "ja") state.lang = savedLang;
+      else {
+        var nav = (navigator.language || "ko").toLowerCase();
+        state.lang = nav.indexOf("ja") === 0 ? "ja" : (nav.indexOf("ko") === 0 ? "ko" : (nav.indexOf("en") === 0 ? "en" : "ko"));
+      }
+    } catch (e) { state.theme = "light"; state.lang = "ko"; }
+    document.documentElement.setAttribute("data-theme", state.theme);
+
+    var hash = (location.hash || "").replace("#", "");
+    state.tab = ["scam", "terms", "files"].indexOf(hash) !== -1 ? hash : "scam";
+
+    bindEvents();
+    applyI18n();
+    setTab(state.tab, true);
+    renderScam();
+    renderTerms();
+    renderFiles();
+    renderSponsor();
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("/sw.js").catch(function () {});
+      });
+    }
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
