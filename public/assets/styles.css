@@ -595,6 +595,8 @@ textarea::placeholder { color: var(--muted); opacity: .85; }
 .pwa-bar[data-mode="ios"] .pwa-install { display: none; }
 .pwa-install { height: 36px; padding: 0 13px; font-size: 12.5px; border-radius: 10px; flex: none; }
 .pwa-close { width: 32px; height: 32px; flex: none; border-radius: 9px; }
+/* 설치 배너가 떠 있는 동안엔 푸터가 배너에 가리지 않도록 아래 여백을 더 확보 */
+body.pwa-open .footer-in { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
 
 /* ---------------- Responsive ---------------- */
 @media (max-width: 640px) {

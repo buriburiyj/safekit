@@ -1347,10 +1347,12 @@
     if (isStandalone() || pwaDismissed()) return;
     bar.setAttribute("data-mode", mode);
     bar.hidden = false;
+    document.body.classList.add("pwa-open");
   }
   function hidePwaBar() {
     var bar = $("#pwaBar");
     if (bar) bar.hidden = true;
+    document.body.classList.remove("pwa-open");
   }
   function initPwa() {
     window.addEventListener("beforeinstallprompt", function (e) {
@@ -1657,6 +1659,12 @@
     initPwa();
     consumeAuthHash();
     bootstrapAuth();
+
+    // 같은 문서에서 #terms·#files 해시가 바뀌어도 탭이 따라 바뀌게
+    window.addEventListener("hashchange", function () {
+      var h = (location.hash || "").replace("#", "");
+      if (["scam", "terms", "files"].indexOf(h) !== -1) setTab(h, true);
+    });
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {

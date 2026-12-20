@@ -258,7 +258,7 @@
       "header.lang": "Choose language",
       "header.plus": "PLUS",
       "nav.tab1": "🛡️ Scam Check",
-      "nav.tab2": "📄 Contract Check",
+      "nav.tab2": "📄 Terms Check",
       "nav.tab3": "🔒 Local Files",
 
       "scam.title": "Smishing & scam text / link checker",
