@@ -655,3 +655,10 @@ body.pwa-open .footer-in { padding-bottom: calc(96px + env(safe-area-inset-botto
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------- guest trial badge + login gate ---------- */
+.guest-bar { display: flex; justify-content: flex-end; padding: 0 16px 8px; max-width: 960px; margin: 0 auto; }
+.guest-badge { font: inherit; font-size: 12px; font-weight: 700; line-height: 1.4; cursor: pointer; border: 1px solid var(--border); border-radius: 999px; padding: 4px 11px; background: var(--accent-soft); color: var(--accent); }
+.guest-badge.is-done { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.auth-gate-msg { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; line-height: 1.45; }
+.guest-save-btn { width: 100%; margin-top: 8px; }

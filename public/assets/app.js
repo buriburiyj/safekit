@@ -33,6 +33,42 @@
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
+  /* ---------------------------------------------------------- guest trial gate (무료 체험 2회 → 로그인) */
+  var GUEST_KEY = "safekit_guest_v1";
+  var GUEST_MAX = 2;
+  var guestCounted = { scam: "", terms: "" };
+  function isAuthed() { return !!(state.auth && (state.auth.user || state.auth.token)); }
+  function guestUsed() {
+    var n = parseInt(lsGet(GUEST_KEY) || "0", 10);
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+  function guestLeft() { return Math.max(0, GUEST_MAX - guestUsed()); }
+  function bumpGuest() { var n = guestUsed() + 1; lsSet(GUEST_KEY, String(n)); return n; }
+  function updateGateUI() {
+    var el = $("#guestBadge");
+    if (!el) return;
+    if (isAuthed()) { el.hidden = true; return; }
+    var left = guestLeft();
+    el.hidden = false;
+    el.classList.toggle("is-done", left <= 0);
+    el.textContent = left > 0 ? fmt(t("gate.left"), { n: left }) : t("gate.done");
+  }
+  function openAuthGate() {
+    openAuthDialog("signup");
+    var msg = $("#authGateMsg");
+    if (msg) { msg.textContent = t("gate.login_msg"); msg.hidden = false; }
+  }
+  function guestCanAnalyze(kind, text, explicit) {
+    if (isAuthed()) return true;
+    if (!explicit) return false; // 게스트는 버튼 실행만 체험 (입력 중 자동 미리보기는 로그인 후)
+    var key = String(text || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!key) return false;
+    if (guestCounted[kind] === key) return true;
+    if (guestLeft() > 0) { bumpGuest(); guestCounted[kind] = key; updateGateUI(); return true; }
+    openAuthGate();
+    return false;
+  }
+
   function t(key) {
     var d = I18N[state.lang] || I18N.ko;
     if (d[key] !== undefined) return d[key];
@@ -365,6 +401,7 @@
     html += '<div class="result-actions">' +
       '<button type="button" class="btn ai" id="scamAiBtn"' + (state.scam.aiState === "loading" ? " disabled" : "") + ">" + esc(t("scam.ai")) + "</button>" +
       "</div>";
+    if (!isAuthed()) html += '<button type="button" class="btn ghost guest-save-btn" id="scamSaveBtn">' + esc(t("gate.save_btn")) + "</button>";
     html += '<p class="ai-consent">' + esc(t("scam.ai.consent")) + "</p>";
     html += '<div id="scamAiBox">' + aiBoxHtml("scam") + "</div>";
     html += '<p class="disclaimer" style="margin-top:12px">' + esc(t("scam.footnote")) + "</p>";
@@ -375,10 +412,13 @@
     if (aiBtn) aiBtn.addEventListener("click", function () { requestAi("scam"); });
     var shBtn = $("#scamShareBtn");
     if (shBtn) shBtn.addEventListener("click", shareScam);
+    var gsBtn = $("#scamSaveBtn");
+    if (gsBtn) gsBtn.addEventListener("click", openAuthGate);
   }
 
   function runScam(record) {
     var text = $("#scamInput").value;
+    if (!guestCanAnalyze("scam", text, !!record)) return;
     state.scam.result = A.analyzeScam(text);
     state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
     renderScam();
@@ -472,16 +512,20 @@
     html += '<div class="result-actions">' +
       '<button type="button" class="btn ai" id="termsAiBtn"' + (state.terms.aiState === "loading" ? " disabled" : "") + ">" + esc(t("terms.ai")) + "</button>" +
       "</div>";
+    if (!isAuthed()) html += '<button type="button" class="btn ghost guest-save-btn" id="termsSaveBtn">' + esc(t("gate.save_btn")) + "</button>";
     html += '<p class="ai-consent">' + esc(t("terms.ai.consent")) + "</p>";
     html += '<div id="termsAiBox">' + aiBoxHtml("terms") + "</div>";
     html += '<p class="disclaimer" style="margin-top:10px">' + esc(t("terms.disclaimer")) + "</p>";
     box.innerHTML = html;
     var aiBtn = $("#termsAiBtn");
     if (aiBtn) aiBtn.addEventListener("click", function () { requestAi("terms"); });
+    var gsBtn = $("#termsSaveBtn");
+    if (gsBtn) gsBtn.addEventListener("click", openAuthGate);
   }
 
   function runTerms(record) {
     var text = $("#termsInput").value;
+    if (!guestCanAnalyze("terms", text, !!record)) return;
     state.terms.result = A.analyzeTerms(text);
     state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
     renderTerms();
@@ -563,6 +607,10 @@
   function addFiles(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) return;
+    if (!isAuthed()) {
+      if (guestLeft() <= 0) { openAuthGate(); return; }
+      bumpGuest(); updateGateUI();
+    }
     var bad = false;
     files.forEach(function (f) {
       if (!isImageFile(f)) { bad = true; return; }
@@ -887,6 +935,7 @@
 
   function handleOcrFile(kind, file) {
     if (!file) return;
+    if (!isAuthed() && guestLeft() <= 0) { openAuthGate(); return; }
     var st = state[kind];
     var o = st.ocr;
     if (o.state === "reading") return;
@@ -950,6 +999,7 @@
 
   function recordHistory(kind, res, rawText) {
     if (!res) return;
+    if (!isAuthed()) return;
     var text = String(rawText || "").replace(/\s+/g, " ").trim();
     if (!text) return;
     var snippet = text.slice(0, 110);
@@ -1092,6 +1142,7 @@
   function renderAuthHeader() {
     var area = $("#authArea");
     if (!area) return;
+    updateGateUI();
     var u = state.auth.user;
     document.documentElement.classList.toggle("is-authed", !!u);
     if (!u) {
@@ -1122,6 +1173,7 @@
 
   function updateAuthDialogView() {
     var signedIn = !!state.auth.user;
+    if (signedIn) { var gm = $("#authGateMsg"); if (gm) gm.hidden = true; }
     var so = $("#authSignedOut"), si = $("#authSignedIn");
     if (so) so.hidden = signedIn;
     if (si) si.hidden = !signedIn;
@@ -1150,6 +1202,7 @@
 
   function openAuthDialog(tab) {
     if (tab) state.auth.authTab = tab;
+    var gm = $("#authGateMsg"); if (gm) gm.hidden = true;
     var err = $("#authError"); if (err) { err.hidden = true; err.textContent = ""; }
     updateAuthDialogView();
     var g = $("#googleBtn");
@@ -1456,6 +1509,7 @@
     var scamInput = $("#scamInput");
     scamInput.addEventListener("input", function () {
       clearTimeout(state.scam.timer);
+      if (!isAuthed()) return;
       state.scam.timer = setTimeout(function () { runScam(false); }, 180);
     });
     $("#scamCheck").addEventListener("click", function () {
@@ -1466,6 +1520,7 @@
     });
     $("#scamClear").addEventListener("click", function () {
       scamInput.value = "";
+      guestCounted.scam = "";
       state.scam.result = null; state.scam.ai = null; state.scam.aiState = "idle"; state.scam.aiReq++;
       resetOcr("scam");
       renderScam(); scamInput.focus();
@@ -1475,6 +1530,7 @@
     var termsInput = $("#termsInput");
     termsInput.addEventListener("input", function () {
       clearTimeout(state.terms.timer);
+      if (!isAuthed()) return;
       state.terms.timer = setTimeout(function () { runTerms(false); }, 180);
     });
     $("#termsCheck").addEventListener("click", function () {
@@ -1485,6 +1541,7 @@
     });
     $("#termsClear").addEventListener("click", function () {
       termsInput.value = "";
+      guestCounted.terms = "";
       state.terms.result = null; state.terms.ai = null; state.terms.aiState = "idle"; state.terms.aiReq++;
       resetOcr("terms");
       renderTerms(); termsInput.focus();

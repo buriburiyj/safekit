@@ -123,6 +123,7 @@
       <button type="button" class="tab" role="tab" id="tab-terms" data-tab="terms" aria-selected="false" aria-controls="panel-terms" tabindex="-1" data-i18n="nav.tab2">📄 약관 체크</button>
       <button type="button" class="tab" role="tab" id="tab-files" data-tab="files" aria-selected="false" aria-controls="panel-files" tabindex="-1" data-i18n="nav.tab3">🔒 로컬 파일 도구</button>
     </nav>
+    <div class="guest-bar"><button type="button" class="guest-badge" id="guestBadge" hidden></button></div>
   </header>
 
   <main id="main" class="main">
@@ -358,6 +359,7 @@
     </div>
     <button type="button" id="authClose" class="icon-btn" data-i18n-aria="auth.close" aria-label="닫기">✕</button>
   </div>
+  <p class="auth-gate-msg" id="authGateMsg" hidden></p>
 
   <div id="authSignedOut">
     <div class="auth-tabs" role="tablist">
