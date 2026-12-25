@@ -21,6 +21,20 @@
  * If every free upstream fails, the client keeps the local result — the app never depends on these routes.
  */
 
+import { createAdminSuite } from "./_lib/passkey-admin.js";
+
+/* Passkey admin + VIP invite links (reusable module public/_lib/passkey-admin.js) */
+const adminSuite = createAdminSuite({
+  siteName: "SafeKit",
+  rpId: "yjun-safekit.pages.dev",
+  origin: "https://yjun-safekit.pages.dev",
+  kvBinding: "SAFEKIT_KV",
+  cookiePrefix: "sk",
+  setupTokenEnv: "ADMIN_SETUP_TOKEN",
+  secretEnvs: ["ADMIN_SESSION_SECRET", "AUTH_SECRET"],
+  vipPages: ["/", "/index.html"]
+});
+
 const PROVIDERS = [
   {
     id: "kilo-solar",
@@ -878,6 +892,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    /* passkey admin + VIP invite links */
+    const adminApiRes = await adminSuite.handleApi(request, env, url);
+    if (adminApiRes) return adminApiRes;
+    const adminDocRes = await adminSuite.handleDocument(request, env, url);
+    if (adminDocRes) return adminDocRes;
+
     if (url.pathname === "/api/health") {
       return json({
         ok: true,
@@ -889,7 +909,9 @@ export default {
         auth_configured: !!(env && env.SAFEKIT_KV && env.AUTH_SECRET),
         google_configured: !!(env && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.AUTH_SECRET && env.SAFEKIT_KV),
         subscribe_configured: !!(env && env.SAFEKIT_KV),
-        sponsor_configured: !!(env && env.SAFEKIT_KV)
+        sponsor_configured: !!(env && env.SAFEKIT_KV),
+        admin_configured: !!(env && env.SAFEKIT_KV && env.ADMIN_SETUP_TOKEN && (env.AUTH_SECRET || env.ADMIN_SESSION_SECRET)),
+        vip_configured: !!(env && env.SAFEKIT_KV && (env.AUTH_SECRET || env.ADMIN_SESSION_SECRET))
       }, 200, corsOrigin(request));
     }
 

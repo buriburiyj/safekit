@@ -8,8 +8,11 @@
 /api/*
   Cache-Control: no-store
 
+/admin/*
+  Cache-Control: public, max-age=0, must-revalidate
+
 /assets/*
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=0, must-revalidate
 
 /icons/*
   Cache-Control: public, max-age=86400

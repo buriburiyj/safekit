@@ -662,3 +662,18 @@ body.pwa-open .footer-in { padding-bottom: calc(96px + env(safe-area-inset-botto
 .guest-badge.is-done { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .auth-gate-msg { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; line-height: 1.45; }
 .guest-save-btn { width: 100%; margin-top: 8px; }
+
+/* ---------- VIP pass (ad-free, promo-free mode) ---------- */
+.vip-clean [data-promo] { display: none !important; }
+.vip-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.06em;
+  color: #fff; background: var(--accent); border: 1px solid var(--accent); white-space: nowrap;
+}
+.vip-chip::before { content: "★"; font-size: 10px; }
+.vip-notice {
+  position: relative; z-index: 5; max-width: 980px; margin: 10px auto 0; padding: 10px 14px;
+  border-radius: 12px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--text);
+  font-size: 13px; font-weight: 700; line-height: 1.45;
+}

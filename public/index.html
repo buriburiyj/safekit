@@ -92,6 +92,7 @@
 <script src="/assets/app.js" defer></script>
 </head>
 <body>
+<div id="vipNotice" class="vip-notice" role="status" hidden></div>
 <div class="app">
   <header class="topbar">
     <div class="topbar-in">
@@ -105,6 +106,7 @@
         </span>
       </a>
       <div class="controls">
+        <span id="vipChip" class="vip-chip" hidden title="VIP">VIP</span>
         <div class="lang-switch" role="group" data-i18n-aria="header.lang">
           <button type="button" data-lang="ko">KO</button>
           <button type="button" data-lang="en">EN</button>
@@ -115,7 +117,7 @@
           <svg class="ico-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         </button>
         <div class="auth-area" id="authArea"></div>
-        <button type="button" id="plusBtn" class="plus-pill" data-i18n="header.plus">PLUS</button>
+        <!--vip:promo--><button type="button" id="plusBtn" class="plus-pill" data-i18n="header.plus" data-promo>PLUS</button><!--/vip:promo-->
       </div>
     </div>
     <nav class="tabs" role="tablist" data-i18n-aria="header.tagline" aria-label="도구 선택">
@@ -259,12 +261,12 @@
       <p class="sub-status" id="subStatus" role="status" aria-live="polite" hidden></p>
     </section>
 
-    <div class="sponsor-slot" id="sponsorSlot"></div>
+    <!--vip:promo--><div class="sponsor-slot" id="sponsorSlot" data-promo></div><!--/vip:promo-->
   </main>
 
   <footer class="footer">
     <div class="footer-in">
-      <nav class="cross-promo" aria-label="Yjun Lab의 다른 서비스" data-i18n-aria="cross.more">
+      <!--vip:promo--><nav class="cross-promo" aria-label="Yjun Lab의 다른 서비스" data-i18n-aria="cross.more" data-promo>
         <span class="cross-promo-label" data-i18n="cross.more">Yjun Lab의 다른 서비스</span>
         <div class="cross-promo-chips">
           <a class="cross-chip" href="https://yjun-free-ai.pages.dev/" target="_blank" rel="noopener">free-ai</a>
@@ -274,7 +276,7 @@
           <a class="cross-chip" href="https://yjun-hooklab.pages.dev/" target="_blank" rel="noopener">HookLab</a>
           <a class="cross-chip" href="https://www.youtube.com/@yjunlab_official" target="_blank" rel="noopener">▶ Yjun Lab</a>
         </div>
-      </nav>
+      </nav><!--/vip:promo-->
       <div class="footer-about">
         <strong>SafeKit</strong>
         <p data-i18n="footer.note">SafeKit은 참고용 도구이며 법률·수사기관의 공식 판단을 대신하지 않아요.</p>
@@ -311,10 +313,10 @@
     </li>
   </ul>
   <p class="plus-note" data-i18n="plus.note">PLUS는 아직 판매하지 않아요. 지금은 모든 기능을 무료로 쓸 수 있어요.</p>
-  <button type="button" class="btn ghost plus-ask" id="plusSponsorBtn" data-i18n="sponsor.ask">스폰서·광고 문의</button>
+  <!--vip:promo--><button type="button" class="btn ghost plus-ask" id="plusSponsorBtn" data-i18n="sponsor.ask" data-promo>스폰서·광고 문의</button><!--/vip:promo-->
 </dialog>
 
-<dialog id="sponsorDialog" class="plus-dialog sponsor-dialog" aria-labelledby="sponsorTitle">
+<!--vip:promo--><dialog id="sponsorDialog" class="plus-dialog sponsor-dialog" aria-labelledby="sponsorTitle" data-promo>
   <div class="plus-head">
     <div>
       <h2 id="sponsorTitle" data-i18n="sponsor.title">스폰서·광고 문의</h2>
@@ -351,7 +353,7 @@
     <span data-i18n="sponsor.mailto">또는 직접 이메일:</span>
     <a id="sponsorMailto" href="mailto:yjunclaude@gmail.com?subject=SafeKit%20sponsor%20inquiry" data-i18n="sponsor.mailto_link">yjunclaude@gmail.com</a>
   </p>
-</dialog>
+</dialog><!--/vip:promo-->
 
 <dialog id="authDialog" class="auth-dialog" aria-labelledby="authTitle">
   <div class="auth-head">

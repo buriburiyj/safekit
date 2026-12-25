@@ -23,6 +23,7 @@
     scam: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null, ocr: { state: "idle", thumb: "", msgKey: "", msgMap: null, req: 0 } },
     terms: { result: null, ai: null, aiState: "idle", aiReq: 0, timer: null, ocr: { state: "idle", thumb: "", msgKey: "", msgMap: null, req: 0 } },
     auth: { token: null, user: null, syncState: "off", syncTimer: null, history: [], authTab: "login" },
+    vip: { active: false, label: "" },
     files: {
       mode: "compress", items: [], quality: 0.8, maxDim: 1920, seq: 0,
       procSeq: 0, zipping: false, pdfBusy: false, pdfResult: null, pdfError: null
@@ -38,6 +39,64 @@
   var GUEST_MAX = 2;
   var guestCounted = { scam: "", terms: "" };
   function isAuthed() { return !!(state.auth && (state.auth.user || state.auth.token)); }
+  /* ---------- VIP pass (ad-free, promo-free, bypasses the guest trial gate) ---------- */
+  function isVipActive() { return !!(state.vip && state.vip.active); }
+  function vipMsgKey(code) {
+    return {
+      invalid: "vip.invalid",
+      used: "vip.used",
+      expired: "vip.expired",
+      revoked: "vip.revoked"
+    }[code] || "vip.invalid";
+  }
+  var vipNoticeCode = "";
+  function applyVipUi() {
+    var serverOn = document.documentElement.classList.contains("vip-clean");
+    var on = isVipActive() || serverOn;
+    if (on) document.documentElement.classList.add("vip-clean");
+    var chip = $("#vipChip");
+    if (chip) {
+      chip.hidden = !on;
+      if (on) chip.title = t("vip.chip_title").replace("{label}", state.vip.label || "VIP");
+    }
+    var nb = $("#vipNotice");
+    if (nb) {
+      if (vipNoticeCode) {
+        nb.textContent = t(vipMsgKey(vipNoticeCode));
+        nb.hidden = false;
+      } else if (!on) {
+        nb.hidden = true;
+      }
+    }
+    if (on) {
+      ["sponsorDialog", "plusBtn"].forEach(function (id) {
+        var n = $("#" + id);
+        if (n) n.hidden = true;
+      });
+    }
+    updateGateUI();
+  }
+  function initVip() {
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var code = params.get("vip_msg");
+      if (code) {
+        vipNoticeCode = code;
+        params.delete("vip_msg");
+        var qs = params.toString();
+        window.history.replaceState(window.history.state, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
+      }
+    } catch (_) {}
+    fetch("/api/vip/status", { cache: "no-store", credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.vip) state.vip = { active: true, label: d.label || "VIP" };
+        else if (document.documentElement.classList.contains("vip-clean")) state.vip = { active: true, label: "VIP" };
+        else state.vip = { active: false, label: "" };
+        applyVipUi();
+      })
+      .catch(function () { applyVipUi(); });
+  }
   function guestUsed() {
     var n = parseInt(lsGet(GUEST_KEY) || "0", 10);
     return isFinite(n) && n > 0 ? n : 0;
@@ -47,7 +106,7 @@
   function updateGateUI() {
     var el = $("#guestBadge");
     if (!el) return;
-    if (isAuthed()) { el.hidden = true; return; }
+    if (isAuthed() || isVipActive()) { el.hidden = true; return; }
     var left = guestLeft();
     el.hidden = false;
     el.classList.toggle("is-done", left <= 0);
@@ -59,7 +118,7 @@
     if (msg) { msg.textContent = t("gate.login_msg"); msg.hidden = false; }
   }
   function guestCanAnalyze(kind, text, explicit) {
-    if (isAuthed()) return true;
+    if (isAuthed() || isVipActive()) return true;
     if (!explicit) return false; // 게스트는 버튼 실행만 체험 (입력 중 자동 미리보기는 로그인 후)
     var key = String(text || "").replace(/\s+/g, " ").trim().slice(0, 120);
     if (!key) return false;
@@ -211,7 +270,7 @@
   /* ---------------------------------------------------------- sponsor / PLUS */
   function renderSponsor() {
     var slot = $("#sponsorSlot");
-    if (!slot) return;
+    if (!slot || isVipActive()) return;
     var list = R.SPONSORS || [];
     var html = list.map(function (sp) {
       return '<a class="sponsor-card" href="' + esc(sp.url) + '" target="_blank" rel="noopener sponsored">' +
@@ -401,7 +460,7 @@
     html += '<div class="result-actions">' +
       '<button type="button" class="btn ai" id="scamAiBtn"' + (state.scam.aiState === "loading" ? " disabled" : "") + ">" + esc(t("scam.ai")) + "</button>" +
       "</div>";
-    if (!isAuthed()) html += '<button type="button" class="btn ghost guest-save-btn" id="scamSaveBtn">' + esc(t("gate.save_btn")) + "</button>";
+    if (!isAuthed() && !isVipActive()) html += '<button type="button" class="btn ghost guest-save-btn" id="scamSaveBtn">' + esc(t("gate.save_btn")) + "</button>";
     html += '<p class="ai-consent">' + esc(t("scam.ai.consent")) + "</p>";
     html += '<div id="scamAiBox">' + aiBoxHtml("scam") + "</div>";
     html += '<p class="disclaimer" style="margin-top:12px">' + esc(t("scam.footnote")) + "</p>";
@@ -512,7 +571,7 @@
     html += '<div class="result-actions">' +
       '<button type="button" class="btn ai" id="termsAiBtn"' + (state.terms.aiState === "loading" ? " disabled" : "") + ">" + esc(t("terms.ai")) + "</button>" +
       "</div>";
-    if (!isAuthed()) html += '<button type="button" class="btn ghost guest-save-btn" id="termsSaveBtn">' + esc(t("gate.save_btn")) + "</button>";
+    if (!isAuthed() && !isVipActive()) html += '<button type="button" class="btn ghost guest-save-btn" id="termsSaveBtn">' + esc(t("gate.save_btn")) + "</button>";
     html += '<p class="ai-consent">' + esc(t("terms.ai.consent")) + "</p>";
     html += '<div id="termsAiBox">' + aiBoxHtml("terms") + "</div>";
     html += '<p class="disclaimer" style="margin-top:10px">' + esc(t("terms.disclaimer")) + "</p>";
@@ -607,7 +666,7 @@
   function addFiles(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) return;
-    if (!isAuthed()) {
+    if (!isAuthed() && !isVipActive()) {
       if (guestLeft() <= 0) { openAuthGate(); return; }
       bumpGuest(); updateGateUI();
     }
@@ -935,7 +994,7 @@
 
   function handleOcrFile(kind, file) {
     if (!file) return;
-    if (!isAuthed() && guestLeft() <= 0) { openAuthGate(); return; }
+    if (!isAuthed() && !isVipActive() && guestLeft() <= 0) { openAuthGate(); return; }
     var st = state[kind];
     var o = st.ocr;
     if (o.state === "reading") return;
@@ -1476,7 +1535,8 @@
 
     // PLUS dialog
     var dlg = $("#plusDialog");
-    $("#plusBtn").addEventListener("click", function () {
+    var plusBtn = $("#plusBtn");
+    if (plusBtn) plusBtn.addEventListener("click", function () {
       if (!state.plusPreview) {
         state.plusPreview = true;
         persistPrefs();
@@ -1509,7 +1569,7 @@
     var scamInput = $("#scamInput");
     scamInput.addEventListener("input", function () {
       clearTimeout(state.scam.timer);
-      if (!isAuthed()) return;
+      if (!isAuthed() && !isVipActive()) return;
       state.scam.timer = setTimeout(function () { runScam(false); }, 180);
     });
     $("#scamCheck").addEventListener("click", function () {
@@ -1530,7 +1590,7 @@
     var termsInput = $("#termsInput");
     termsInput.addEventListener("input", function () {
       clearTimeout(state.terms.timer);
-      if (!isAuthed()) return;
+      if (!isAuthed() && !isVipActive()) return;
       state.terms.timer = setTimeout(function () { runTerms(false); }, 180);
     });
     $("#termsCheck").addEventListener("click", function () {
@@ -1716,6 +1776,7 @@
     initPwa();
     consumeAuthHash();
     bootstrapAuth();
+    initVip();
 
     // 같은 문서에서 #terms·#files 해시가 바뀌어도 탭이 따라 바뀌게
     window.addEventListener("hashchange", function () {
